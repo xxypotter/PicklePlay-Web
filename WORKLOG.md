@@ -25,6 +25,9 @@ the owner's earlier preference); no migration. Branch claude/open-signup.
   (dev): sign-up form has no code field; a throwaway account registered and
   signed in straight away (then deleted, no orphans); Me, home and tab titles
   read Xupr; manifest name Xupr.
+- Released as bca2a33 (main), live 45 s after the push: production /register
+  is titled "Create account · Xupr" with no code field, manifest name Xupr;
+  home, /login, /notes, /leaderboard 200.
 
 ## v2.3 follow-up: sign-in, PINs, Rankings, cleanup — Claude, 2026-11-22
 
