@@ -13,13 +13,13 @@
  */
 export const en = {
   // --- shared -------------------------------------------------------------
-  "app.name": "PicklePlay",
+  "app.name": "Xupr",
   "common.back": "Back",
   "common.save": "Save",
   "common.cancel": "Cancel",
   "common.saving": "Saving…",
   "common.none": "—",
-  "common.rating": "PicklePlay Rating",
+  "common.rating": "Xupr Rating",
   "common.reliability": "Reliability",
   "common.reliabilityAria": "Reliability {percent}%",
   "common.played": "Played",
@@ -361,7 +361,7 @@ export const en = {
   "me.myRating": "My rating",
   "me.myRatingHint": "Details, history, update",
   "me.admin": "Admin",
-  "me.adminHint": "Invite code, players",
+  "me.adminHint": "Players and ratings",
   "me.logout": "Log out",
   "me.picture": "Your picture",
   "me.upload": "Upload a photo",
@@ -383,7 +383,7 @@ export const en = {
   "notes.title": "What's new",
   "notes.current": "You're on this version",
   "notes.v11.share":
-    "Sharing a session link now shows the title, time, place and how many spots are left, instead of just \"PicklePlay\".",
+    "Sharing a session link now shows the title, time, place and how many spots are left, instead of just \"Xupr\".",
   "notes.v11.filter":
     "On Matchups, tap two players to see only the games they share — how many you're partnered and how many you're against.",
   "notes.v11.roundRobin":
@@ -541,8 +541,6 @@ export const en = {
   "auth.pinConfirm": "Confirm PIN",
   "auth.pinHint":
     "4–6 digits. There's no email here, so if you forget it an admin resets it for you.",
-  "auth.inviteCode": "Invite code",
-  "auth.inviteCodeHint": "From whoever runs your group.",
   "auth.haveDupr": "Do you have a DUPR rating?",
   "auth.yes": "Yes",
   "auth.notYet": "Not yet",
@@ -569,7 +567,6 @@ export const en = {
   "pin.changing": "Changing…",
   "pin.changed": "PIN changed.",
   "auth.checking": "Checking…",
-  "auth.codePlaceholder": "K7P2WM",
   "auth.duprPlaceholder": "3.750",
   "skill.new": "Brand new / first time",
   "skill.beginner": "Beginner — know the rules, still learning",
@@ -579,24 +576,10 @@ export const en = {
 
   // --- admin --------------------------------------------------------------
   "admin.title": "Admin",
-  "admin.inviteCode": "Group invite code",
-  "admin.noCode": "No code set, so registration is closed. Generate one below.",
-  "admin.copyCode": "Copy code",
-  "admin.copyLink": "Copy sign-up link",
-  "admin.copied": "Copied",
-  "admin.copyInviteLink": "Copy invite link",
-  "admin.copyJustCode": "Copy just the code",
-  "admin.copiedBang": "Copied!",
-  "admin.linkHint":
-    "Paste the link into your group chat — it fills the code in for them. Anyone without it can't register.",
   "admin.requestFailed": "Request failed.",
   "admin.nothingUploaded": "Nothing was uploaded.",
   "admin.githubSaid": "GitHub said: {detail}",
   "admin.countEntry": "{count} {name}",
-  "admin.generateCode": "Generate a code",
-  "admin.generateNewCode": "Generate a new code",
-  "admin.rotateHint":
-    "Rotating stops all new signups immediately. Existing accounts are unaffected.",
   "admin.backup": "Backup",
   "admin.backupOn":
     "Runs automatically every Monday, and commits players, matches, and rating history to your private repo.",
@@ -650,10 +633,7 @@ export const en = {
   "admin.newPinPlaceholder": "Temporary 4–6 digit PIN",
   "admin.pinResetNote": "Any 4–6 digits will do — it's a temporary PIN you tell them in person, and they can change it under Me. Setting it signs them out everywhere and clears their failed attempts, so they can sign in straight away.",
   "admin.pinResetDone": "PIN set. {name} can sign in with it now.",
-  "admin.roleNote":
-    "Admins create sessions, run matchups, and share the invite code. Only you can grant or remove admin.",
-  "err.registrationClosed": "Registration is closed. Ask your organizer for an invite code.",
-  "err.badInviteCode": "That invite code isn't right.",
+  "admin.roleNote": "Admins create sessions and run matchups. Only you can grant or remove admin.",
   "err.pickGender": "Pick which rankings list you belong in.",
   "err.pinMismatch": "The two PINs don't match.",
   "err.reliabilityRange": "Reliability must be between 0 and 100.",
@@ -989,7 +969,7 @@ export const en = {
   "notes.v23.names": "Your name in Matchups is now simply highlighted instead of reading “You (your name)”, and each player on a score card has a line of their own — so your partner's full name always shows on a phone.",
   "notes.v21.rankings": "Rankings now list established ratings only — the ones without a ?. A rating that's still settling, below 60% reliability, waits off the table until you've played here enough. The page says how many players are on their way and, if you're one of them, how far along you are.",
   "notes.v20.errors": "When something can't be done — a round not yet fully scored, players still unpaired, a player no longer available — the reason now appears right under the button instead of nothing happening. A page that hits an error shows a retry button instead of a blank screen.",
-  "notes.v20.career": "Played, won and win rate now count every scored game here, casual nights included, on every screen — Me, My rating, My record and Rankings all agree. Only the rating ignores casual games. The old “record from before PicklePlay” import is gone: your record is what you play here.",
+  "notes.v20.career": "Played, won and win rate now count every scored game here, casual nights included, on every screen — Me, My rating, My record and Rankings all agree. Only the rating ignores casual games. The old “record from before Xupr” import is gone: your record is what you play here.",
   "notes.v20.reliability": "A reliability typed in from DUPR — at signup, by an admin, or when you update your DUPR — now fades over the following months, halving every 90 days, like any other evidence. Playing here is what keeps the ring full. Games already played are scored exactly as before.",
   "notes.v20.reseed": "Updating from your real DUPR can bring its reliability along (counted up to 60%). Leave it blank and your rating goes back to provisional, as before.",
   "notes.v20.waitlist": "Raising a session's player limit moves waiting players in straight away, in the order they joined.",

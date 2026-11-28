@@ -6,7 +6,7 @@ import { getT } from "./server";
 /**
  * A page's browser-tab title, in the reader's language.
  *
- * Every page here wants the same "Screen · PicklePlay" shape, and every one of
+ * Every page here wants the same "Screen · Xupr" shape, and every one of
  * them has to become a `generateMetadata` export to read the locale at all —
  * static `metadata` is evaluated without a request. One helper keeps that from
  * being twelve near-identical async functions.

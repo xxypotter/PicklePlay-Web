@@ -1,5 +1,31 @@
 # Shared work log
 
+## Open sign-up and the Xupr name — Claude, 2026-11-28
+
+Owner requests: drop the invite code for new players; rename the app from
+PicklePlay to Xupr. No version bump or release note (stays 2.3, in line with
+the owner's earlier preference); no migration. Branch claude/open-signup.
+
+- Open sign-up: registerAction no longer checks a code (the first account
+  still becomes superadmin); RegisterForm and register page drop the code
+  field and its count query; shared session links drop &code=; admin
+  InviteCard, rotateInviteCodeAction, canManageInviteCode/canRotateInviteCode
+  and src/lib/invite.ts removed; 17 unused strings removed and me.adminHint /
+  admin.roleNote reworded in three languages. The settings row invite_code is
+  left unused. Old links with ?code= still work (ignored). Consequence told to
+  the owner: anyone with the link can register, and the code was also the
+  only way to close sign-ups.
+- Name: app.name and common.rating ("Xupr Rating") in three languages, the
+  two release notes that named the app, manifest name/short_name, share-card
+  alt text, "xupr" reserved as a username. Internal names unchanged
+  (package, repo, databases, pp_* cookies, pickle-play-web.vercel.app).
+  Icons are a plain ball graphic, no text. Home-screen installs keep the old
+  label until re-added.
+- Checks: typecheck, lint, 519 tests incl. dev DB workflows, build. Browser
+  (dev): sign-up form has no code field; a throwaway account registered and
+  signed in straight away (then deleted, no orphans); Me, home and tab titles
+  read Xupr; manifest name Xupr.
+
 ## v2.3 follow-up: sign-in, PINs, Rankings, cleanup — Claude, 2026-11-22
 
 Owner's decisions on the review recommendations: (1) sliding sign-in yes;

@@ -24,7 +24,7 @@ import {
 /**
  * Role hierarchy (SPEC.md §3):
  *   superadmin — owners; only this role can promote/demote admins.
- *   admin      — creates sessions, manages the invite code, edits matches.
+ *   admin      — creates sessions, edits matches.
  *   player     — RSVPs and records their own matches.
  *
  * "organizer" was folded into "admin": the group is small enough that a second
@@ -426,9 +426,9 @@ export const playerStats = pgTable("player_stats", {
 });
 
 /**
- * Small key/value store for things an admin changes at runtime — currently the
- * group invite code. Lives in the database rather than an env var so rotating
- * it doesn't need a redeploy.
+ * Small key/value store for things an admin changes at runtime. It held the
+ * group invite code until sign-up was opened on 2026-11-28; that row may still
+ * exist but nothing reads it. Kept (no migration) for the next such setting.
  */
 export const settings = pgTable("settings", {
   key: text("key").primaryKey(),

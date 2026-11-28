@@ -24,7 +24,7 @@ export async function makeBackup() {
       swissPlayoffGames:await db.select().from(swissPlayoffGames).orderBy(asc(swissPlayoffGames.sessionId)),
     };
     return {schema:3,takenAt:new Date().toISOString(),
-      note:"Restore sources in dependency order, reset PINs and invite code, then recompute rating caches. Auth tokens, PIN hashes, settings, login attempts and audit details are intentionally excluded.",
+      note:"Restore sources in dependency order, reset PINs, then recompute rating caches. Auth tokens, PIN hashes, settings, login attempts and audit details are intentionally excluded.",
       counts:Object.fromEntries(Object.entries(data).map(([k,v])=>[k,v.length])),...data};
   });
 }

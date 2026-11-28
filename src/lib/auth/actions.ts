@@ -5,7 +5,6 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/lib/db";
 import { auditLog, players, ratingSeeds } from "@/lib/db/schema";
 import { getT } from "@/lib/i18n/server";
-import { getInviteCode, normalizeCode } from "@/lib/invite";
 import { RATING, SKILL_PICKER } from "@/lib/rating/constants";
 import { recomputeAll } from "@/lib/rating/service";
 import { hashPin, validatePin, verifyPin } from "./pin";
@@ -59,19 +58,12 @@ export async function registerAction(
   const t = await getT();
   const db = getDb();
 
-  // First account through the door runs the show and needs no code — that's
-  // the bootstrap. Everyone after it must present the group invite code.
+  /*
+   * Sign-up is open (2026-11-28): the group invite code is gone at the owner's
+   * request, so anyone with the link can register. The first account through
+   * the door still becomes the owner — that's the bootstrap.
+   */
   const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(players);
-
-  if (count > 0) {
-    const expected = await getInviteCode();
-    if (!expected) {
-      return { error: t("err.registrationClosed"), field: "inviteCode" };
-    }
-    if (normalizeCode(str(formData, "inviteCode")) !== normalizeCode(expected)) {
-      return { error: t("err.badInviteCode"), field: "inviteCode" };
-    }
-  }
 
   const nameResult = validateUsername(str(formData, "username"));
   if (!nameResult.ok) return { error: t(nameResult.error), field: "username" };

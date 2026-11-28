@@ -1,11 +1,9 @@
 import { desc, eq } from "drizzle-orm";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import TopBar from "@/components/TopBar";
 import {
   canManageRoles,
   canRecomputeRatings,
-  canRotateInviteCode,
   canRunBackup,
   isAtLeast,
 } from "@/lib/auth/policy";
@@ -15,11 +13,9 @@ import { getDb } from "@/lib/db";
 import { sortByUsername } from "@/lib/players/sort";
 import { auditLog, players, playerStats } from "@/lib/db/schema";
 import { getT } from "@/lib/i18n/server";
-import { getInviteCode } from "@/lib/invite";
 import { careerOf } from "@/lib/profile/queries";
 import BackupCard from "./BackupCard";
 import DeletedSessions, { type DeletionEntry } from "./DeletedSessions";
-import InviteCard from "./InviteCard";
 import RosterCard from "./RosterCard";
 
 import { titleFor } from "@/lib/i18n/metadata";
@@ -55,8 +51,7 @@ export default async function AdminPage() {
           .limit(30)
       ).map((r) => ({ id: r.id, at: r.at, detail: r.detail, actor: r.actor }))
     : [];
-  const [code, rosterRows, headerList, lastBackupRow] = await Promise.all([
-    getInviteCode(),
+  const [rosterRows, lastBackupRow] = await Promise.all([
     db
       .select({
         id: players.id,
@@ -71,7 +66,6 @@ export default async function AdminPage() {
       .from(players)
       .leftJoin(playerStats, eq(playerStats.playerId, players.id))
       .limit(200),
-    headers(),
     // A backup nobody can confirm ran is barely a backup. actorId is null when
     // the weekly cron did it, set when someone pressed the button.
     db
@@ -98,20 +92,10 @@ export default async function AdminPage() {
       }
     : null;
 
-  const host = headerList.get("host") ?? "localhost:3000";
-  const proto =
-    headerList.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-
   return (
     <>
       <TopBar title={t("admin.title")} back="/me" />
       <main className="screen pt-4">
-      <InviteCard
-        code={code}
-        origin={`${proto}://${host}`}
-        canRotate={canRotateInviteCode(me.role)}
-      />
-
       {/*
         The controls are the owner's: the response reveals whether the deploy
         holds a working token and which repo it writes to. Everyone else gets

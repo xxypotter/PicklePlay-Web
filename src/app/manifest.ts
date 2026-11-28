@@ -6,8 +6,10 @@ import type { MetadataRoute } from "next";
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "PicklePlay",
-    short_name: "PicklePlay",
+    // Renamed from PicklePlay on 2026-11-28. Phones that already added the app
+    // to their home screen keep the old label until it is re-added.
+    name: "Xupr",
+    short_name: "Xupr",
     description: "Organize pickleball sessions and track ratings.",
     start_url: "/",
     display: "standalone",

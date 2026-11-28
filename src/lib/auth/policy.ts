@@ -15,8 +15,6 @@ export const isAtLeast = (role: Role, minimum: Role) => RANK[role] >= RANK[minim
 
 /** May create sessions at all. Says nothing about *whose* sessions. */
 export const canManageSessions = (role: Role) => isAtLeast(role, "admin");
-/** Seeing the code and sharing it around — the everyday case. */
-export const canManageInviteCode = (role: Role) => isAtLeast(role, "admin");
 /** Deliberately superadmin-only: group owners decide who can administer. */
 export const canManageRoles = (role: Role) => isAtLeast(role, "superadmin");
 
@@ -26,8 +24,6 @@ export const canManageRoles = (role: Role) => isAtLeast(role, "superadmin");
  * holding an admin badge.
  */
 
-/** Rotating the code invalidates it for anyone mid-signup. */
-export const canRotateInviteCode = (role: Role) => isAtLeast(role, "superadmin");
 /** A rebuild moves every rating in the group in one press. */
 export const canRecomputeRatings = (role: Role) => isAtLeast(role, "superadmin");
 /** These controls also reveal whether the deploy is holding credentials. */

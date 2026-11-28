@@ -83,6 +83,15 @@ the code that depends on them, after backup and development validation.
   at view time with an enter-60/hold-50 rule (rating/listing.ts; engine
   outputs evidence totals and rank_hold; player_stats.evidence_*, migration
   0020). PORT §10 and §auth.
+- 2026-11-28: the app is called Xupr (was PicklePlay) — app.name,
+  common.rating ("Xupr Rating"), manifest name, share-card alt text and two
+  release notes. Internal names stay: package, repo, database names
+  (pickleplay_dev / neondb), cookies (pp_*), the Vercel domain
+  pickle-play-web.vercel.app. "xupr" is a reserved username.
+- 2026-11-28 (no version bump, no release note): sign-up is open — the
+  invite code, its admin card, rotate action, permission checks and strings
+  were removed (src/lib/invite.ts and admin/InviteCard.tsx deleted). The old
+  settings row is left unused; no migration.
 - Session lifecycle and score writes: src/lib/sessions/. UI: src/app/s/[id]/.
   Matchups has an optional hide-scored filter, combined with player selection.
 - Planners: src/lib/matchmaking/; whole-session plans versus incremental rounds.

@@ -9,12 +9,10 @@
 import { describe, expect, it } from "vitest";
 import {
   canAdjustRating,
-  canManageInviteCode,
   canManageRoles,
   canManageSessions,
   canOrganizeSession,
   canRecomputeRatings,
-  canRotateInviteCode,
   canRunBackup,
   canScoreMatch,
   canVoidMatch,
@@ -40,7 +38,7 @@ describe("role hierarchy", () => {
 
 describe("what each role may do", () => {
   it("lets admins and above run the group", () => {
-    for (const check of [canManageSessions, canManageInviteCode]) {
+    for (const check of [canManageSessions]) {
       expect(check("player")).toBe(false);
       expect(check("admin")).toBe(true);
       expect(check("superadmin")).toBe(true);
@@ -56,7 +54,7 @@ describe("what each role may do", () => {
   });
 
   it("gives a plain player no management rights at all", () => {
-    const checks = [canManageSessions, canManageInviteCode, canManageRoles];
+    const checks = [canManageSessions, canManageRoles];
     expect(checks.every((c) => c("player") === false)).toBe(true);
   });
 });
@@ -135,17 +133,13 @@ describe("who may score a match", () => {
 });
 
 describe("owner-level controls", () => {
-  it("keeps rotating the invite code, recomputing and backups with the super admin", () => {
+  it("keeps recomputing and backups with the super admin", () => {
     // Each acts on the whole group at once, so an admin badge isn't enough.
-    for (const check of [canRotateInviteCode, canRecomputeRatings, canRunBackup]) {
+    for (const check of [canRecomputeRatings, canRunBackup]) {
       expect(check("player")).toBe(false);
       expect(check("admin")).toBe(false);
       expect(check("superadmin")).toBe(true);
     }
-  });
-
-  it("still lets any admin see and share the code", () => {
-    expect(canManageInviteCode("admin")).toBe(true);
   });
 });
 

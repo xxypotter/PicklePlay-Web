@@ -24,7 +24,7 @@ describe("the dictionaries", () => {
     /*
      * The failure this catches is a copy-paste: adding a key by duplicating
      * the English line and forgetting to translate it. Short strings are
-     * legitimately identical across languages — "PicklePlay", "DUPR", "W",
+     * legitimately identical across languages — "Xupr", "DUPR", "W",
      * a bare separator — so only strings with real prose are checked.
      */
     const prose = KEYS.filter((k) => en[k].split(/\s+/).length >= 4);

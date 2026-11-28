@@ -17,7 +17,6 @@ import {
 import { getCurrentPlayer } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { matches, players, playerStats, sessions, signups } from "@/lib/db/schema";
-import { getInviteCode } from "@/lib/invite";
 import { closeStaleSessions } from "@/lib/sessions/auto-close";
 import { getAllRounds, getSessionStandings } from "@/lib/sessions/queries";
 import { bracketFrom, teamRowsFrom } from "@/lib/sessions/team-view";
@@ -139,7 +138,7 @@ export default async function SessionPage({
   const session = found[0];
   if (!session) notFound();
 
-  const [me, roster, allRounds, standings, headerList, inviteCode] = await Promise.all([
+  const [me, roster, allRounds, standings, headerList] = await Promise.all([
     getCurrentPlayer(),
     db
       .select({
@@ -160,7 +159,6 @@ export default async function SessionPage({
     getAllRounds(id, session.courtNames, undefined, { waitingBeyondCourts: session.format === "swiss" }),
     getSessionStandings(id),
     headers(),
-    getInviteCode(),
   ]);
 
   const t = await getT(me?.locale);
@@ -339,17 +337,13 @@ export default async function SessionPage({
                 )
               ) : (
                 /*
-                 * Someone opening a shared link may not have an account yet.
-                 * Offering only "log in" strands them at a registration form
-                 * demanding a code they were never given, so the sign-up link
-                 * carries the current code and both routes come back here
+                 * Someone opening a shared link may not have an account yet,
+                 * so offer sign-up as well as log in, and bring both back here
                  * afterwards rather than dumping them on the home page.
                  */
                 <div className="flex flex-col gap-2">
                   <Link
-                    href={`/register?next=${encodeURIComponent(`/s/${id}`)}${
-                      inviteCode ? `&code=${inviteCode}` : ""
-                    }`}
+                    href={`/register?next=${encodeURIComponent(`/s/${id}`)}`}
                     className="btn-primary block text-center"
                   >
                     {t("session.join.create")}

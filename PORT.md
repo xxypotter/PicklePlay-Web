@@ -15,7 +15,7 @@ with. Where exactness still matters it is for the native app's *own* sake, and
 said so explicitly (§3.9 is the one to read twice).
 
 **Deliberately out of scope here:** sign-in (the web app uses a username + PIN
-with an invite code; the native app will use email or phone), payment, and
+with open sign-up since 2026-11-28; the native app will use email or phone), payment, and
 anything about the App Store. Those are noted in §12 as gaps, not specified.
 
 **Reflects web app v1.7 (2026-09-26).** See §16 for the v1.5–v1.7 handoff. §15 lists behaviour that has been
@@ -837,7 +837,7 @@ each has the same permissions. The ordinary role picker only grants player/admin
 | Adjust another player's rating | admin, but only players and themselves |
 | Adjust an admin's or the superadmin's rating | superadmin only |
 | Reset a PIN | admin for players; superadmin for admins. Any 4–6 digits — a temporary PIN handed over in person (since 2026-11-07); it signs the player out everywhere and clears their failed attempts |
-| Invite code, recompute, backup, delete account, private sessions | superadmin |
+| Recompute, backup, delete account, private sessions | superadmin |
 
 Being an admin is not permission to rewrite a peer's rating: that turns every
 disagreement into an edit war with no referee.
@@ -892,7 +892,7 @@ being shown a button that refuses them.
 | `/p/[username]` | My rating — the number, history chart, how it works. |
 | `/p/[username]/record` | My record — match stats only, no rating. |
 | `/me` | Profile, shortcuts, language, version. |
-| `/admin` | Roster, invite code, backup, recompute. |
+| `/admin` | Roster, backup, recompute. |
 | `/notes` | Release notes. |
 
 ### Layout notes worth keeping
@@ -1112,8 +1112,11 @@ Listed so nothing is assumed, not specified.
 2. **Admin as in-app purchase.** No equivalent here; admin is granted by the
    superadmin. Decide how that interacts with the role hierarchy — particularly
    whether a purchased admin can run sessions they didn't create (here: no).
-3. **Invite codes** become irrelevant if sign-up is open; the registration gate
-   is currently the only thing keeping the group private.
+3. **Invite codes** are gone: since 2026-11-28 the web app's sign-up is open
+   at the owner's request (it used to need a group code from the admin page).
+   Anyone with the link can register, join sessions and appear on Rankings;
+   the group is kept tidy by admins, not by a gate. The first account still
+   becomes the owner. The `settings` table's old `invite_code` row is unused.
 4. **Push notifications** — none here. Obvious candidates: session posted, you
    were added, scores in, rating moved.
 5. **Offline scoring.** The web app assumes connectivity. A native app courtside

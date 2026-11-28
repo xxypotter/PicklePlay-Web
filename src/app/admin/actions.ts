@@ -10,26 +10,8 @@ import { revokeAllSessions } from "@/lib/auth/session";
 import type { FormState } from "@/lib/auth/types";
 import { getDb } from "@/lib/db";
 import { auditLog, loginAttempts, matches, mlpTeams, players, ratingSeeds } from "@/lib/db/schema";
-import { generateInviteCode, setInviteCode } from "@/lib/invite";
 import { RATING } from "@/lib/rating/constants";
 import { recomputeAll, type RecomputeSummary } from "@/lib/rating/service";
-
-export async function rotateInviteCodeAction(): Promise<void> {
-  // Rotating invalidates the code for anyone part-way through signing up, so
-  // it stays with the owner rather than with everyone holding an admin badge.
-  const me = await requireSuperAdmin();
-
-  const code = await setInviteCode(generateInviteCode(), me.id);
-
-  await getDb().insert(auditLog).values({
-    actorId: me.id,
-    action: "invite_code.rotate",
-    targetType: "settings",
-    detail: `new code ${code}`,
-  });
-
-  revalidatePath("/admin");
-}
 
 /**
  * Promote a player to admin, or demote an admin back to player.

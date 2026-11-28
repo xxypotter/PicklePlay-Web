@@ -56,3 +56,8 @@ Rankings (PORT.md §10):
 
 Release notes: v2.3 in English, Simplified Chinese and Traditional Chinese
 (names, coed rule, sign-in, PIN, Rankings).
+
+Since 2026-11-28 (no release note): sign-up needs no invite code. The admin
+invite card and the code on shared session links are gone. The app is now
+called Xupr (was PicklePlay), and its rating "Xupr Rating"; the native app
+should use the new name.

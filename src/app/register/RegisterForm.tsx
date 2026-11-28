@@ -9,15 +9,7 @@ import { RATING, SKILL_PICKER } from "@/lib/rating/constants";
 
 const initial: FormState = {};
 
-export default function RegisterForm({
-  needsCode,
-  codePrefill,
-  next = "",
-}: {
-  needsCode: boolean;
-  codePrefill: string;
-  next?: string;
-}) {
+export default function RegisterForm({ next = "" }: { next?: string }) {
   const t = useT();
   const [state, action, pending] = useActionState(registerAction, initial);
   const [hasDupr, setHasDupr] = useState(true);
@@ -26,26 +18,6 @@ export default function RegisterForm({
   return (
     <form action={action} className="flex flex-col gap-5">
       <input type="hidden" name="next" value={next} />
-      {needsCode ? (
-        <div>
-          <label className="label" htmlFor="inviteCode">
-            {t("auth.inviteCode")}
-          </label>
-          <input
-            id="inviteCode"
-            name="inviteCode"
-            className="field font-mono tracking-[0.2em] uppercase"
-            autoCapitalize="characters"
-            autoCorrect="off"
-            spellCheck={false}
-            defaultValue={codePrefill}
-            placeholder={t("auth.codePlaceholder")}
-            required
-          />
-          <p className="hint">{t("auth.inviteCodeHint")}</p>
-        </div>
-      ) : null}
-
       <div>
         <label className="label" htmlFor="username">
           {t("auth.username")}

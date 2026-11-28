@@ -23,6 +23,7 @@ const RESERVED = new Set([
   "me",
   "you",
   "pickleplay",
+  "xupr",
   "ppr",
   "dupr",
 ]);

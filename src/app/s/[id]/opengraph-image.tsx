@@ -16,7 +16,7 @@ import { matches, sessions, signups } from "@/lib/db/schema";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { shareDescription } from "@/lib/sessions/share";
 
-export const alt = "PicklePlay session";
+export const alt = "Xupr session";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
