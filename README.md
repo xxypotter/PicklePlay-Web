@@ -24,3 +24,9 @@ Generate migrations with `npm.cmd run db:generate`; apply to development first
 with `npm.cmd run db:migrate`. Back up production and verify tests before
 `npm.cmd run db:migrate:prod` and a release push. Never commit credentials,
 database exports or personal input screenshots.
+
+## License
+
+Released under the [MIT License](LICENSE). Anyone may use, copy, modify and
+redistribute this code, including commercially, as long as the copyright
+notice and license text stay with it. It comes with no warranty.

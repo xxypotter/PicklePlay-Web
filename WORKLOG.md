@@ -1,5 +1,14 @@
 # Shared work log
 
+## MIT license — Claude, 2026-12-08
+
+Owner request: the repo is already public; license it so people can reuse it.
+Added LICENSE (standard MIT text, copyright 2026 Hui Yu, the git author),
+"license": "MIT" in package.json (still "private": true, which only stops
+npm publishing), and a License section in README.md. Checked first that none
+of the private folders (pressure test, dupr forecast, mini MLP input, special
+event, from wechat program, local-backups, .scratch) are tracked: 0 files.
+
 ## Open sign-up and the Xupr name — Claude, 2026-11-28
 
 Owner requests: drop the invite code for new players; rename the app from
