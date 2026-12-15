@@ -37,6 +37,15 @@ Alec (18birdies).
   rounds, all 10 pairs once/twice; a 4+4 night suggests 7 rounds with the
   mixed-night note; session page and create form show the new name and
   description at 375px; /notes shows v2.4 with the thanks. Fixtures deleted.
+- Released 2026-12-15 in the safe order: sanitized backup
+  local-backups/v2.4-backup-1797364451100.json (140 players, 39 sessions, 745
+  matches, 2,964 rating events); db:migrate:prod applied 0021 (22
+  migrations, 'opponent' in session_format); verify snapshot
+  local-backups/v2.4-verify-1797364464411.json shows all twelve tables
+  unchanged; then main fast-forwarded to 8fcb28d and pushed. /notes served
+  "Version 2.4" with the thank-you 60 s later; home, /login, /leaderboard,
+  /register 200. GitHub marks PR #1 merged (2026-12-15T19:54Z). Script:
+  .scratch/v24-release.mjs.
 
 ## Opponent balanced round robin (unreleased) — Claude, 2026-12-14
 
