@@ -296,4 +296,46 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, cl
       await db().update(players).set({ gender: "unspecified" }).where(inArray(players.id, roster));
     }
   }, 60000);
+
+  it("v2.4: 'partner once, face twice' is the exact design on a one-gender night and the regular round robin on a mixed one", async () => {
+    actor = { id: organizer, role: "admin" };
+    const roster = ids.slice(2, 10);
+    const pairKey = (a: string, b: string) => [a, b].sort().join("|");
+    try {
+      // Eight men: every pair partners once and faces each other twice.
+      await db().update(players).set({ gender: "male" }).where(inArray(players.id, roster));
+      const menNight = await newSession({ format: "opponent" }, roster);
+      await generateAllRoundsAction(menNight, 7);
+      const g1 = await db().select().from(matches).where(eq(matches.sessionId, menNight));
+      expect(g1).toHaveLength(14);
+      const partners = new Map<string, number>();
+      const opponents = new Map<string, number>();
+      for (const g of g1) {
+        for (const [x, y] of [[g.a1, g.a2], [g.b1, g.b2]]) partners.set(pairKey(x, y), (partners.get(pairKey(x, y)) ?? 0) + 1);
+        for (const a of [g.a1, g.a2]) for (const b of [g.b1, g.b2]) opponents.set(pairKey(a, b), (opponents.get(pairKey(a, b)) ?? 0) + 1);
+      }
+      expect(partners.size).toBe(28);
+      expect([...partners.values()].every((c) => c === 1)).toBe(true);
+      expect(opponents.size).toBe(28);
+      expect([...opponents.values()].every((c) => c === 2)).toBe(true);
+
+      // Four men and four women: the coed rule wins, as in the regular round robin.
+      const genderOf = new Map(roster.map((id, i) => [id, i < 4 ? "male" : "female"] as const));
+      for (const [id, gender] of genderOf) await db().update(players).set({ gender }).where(eq(players.id, id));
+      const mixedNight = await newSession({ format: "opponent" }, roster);
+      await generateAllRoundsAction(mixedNight, 7);
+      const g2 = await db().select().from(matches).where(eq(matches.sessionId, mixedNight));
+      const team = (a: string, b: string) => (genderOf.get(a) === genderOf.get(b) ? genderOf.get(a) : "mixed");
+      const menVsWomen = g2.filter((g) => {
+        const [ta, tb] = [team(g.a1, g.a2), team(g.b1, g.b2)];
+        return ta !== "mixed" && tb !== "mixed" && ta !== tb;
+      });
+      expect(menVsWomen).toHaveLength(0);
+      const p2 = g2.flatMap((g) => [pairKey(g.a1, g.a2), pairKey(g.b1, g.b2)]);
+      expect(new Set(p2).size).toBe(28);
+      expect(p2).toHaveLength(28);
+    } finally {
+      await db().update(players).set({ gender: "unspecified" }).where(inArray(players.id, roster));
+    }
+  }, 60000);
 });

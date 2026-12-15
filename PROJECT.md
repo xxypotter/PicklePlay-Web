@@ -92,12 +92,15 @@ the code that depends on them, after backup and development validation.
   invite code, its admin card, rotate action, permission checks and strings
   were removed (src/lib/invite.ts and admin/InviteCard.tsx deleted). The old
   settings row is left unused; no migration.
-- Opponent balanced round robin (unreleased, branch claude/opponent-balanced-rr):
+- v2.4 (2026-12-15): "Partner once, face twice", contributed by Alec
+  (18birdies) as GitHub PR #1 (originally "Opponent balanced round robin"):
   format `opponent` (migration 0021, additive enum value). Partner everyone
   once and face everyone twice (whist tournament) whenever n ≡ 0/1 mod 4 and
   the design fits 20 rounds; else an annealed, most-even draw. Planner
   matchmaking/opponent.ts, suggestion plan.ts planOpponentRounds, wired in
-  service.ts createAllRounds. PORT §4.9.
+  service.ts createAllRounds. PORT §4.9. A mixed roster (2+ stated men and
+  2+ stated women) draws like the regular round robin instead
+  (gender.ts mixedRoster), per the owner.
 - Session lifecycle and score writes: src/lib/sessions/. UI: src/app/s/[id]/.
   Matchups has an optional hide-scored filter, combined with player selection.
 - Planners: src/lib/matchmaking/; whole-session plans versus incremental rounds.

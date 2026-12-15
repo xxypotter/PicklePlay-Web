@@ -1,5 +1,43 @@
 # Shared work log
 
+## Released: v2.4 "Partner once, face twice" (PR #1 by Alec) — Claude, 2026-12-15
+
+First outside contribution: GitHub PR #1 from liangbosdu (Alec Liang, user
+18birdies here), "Add the opponent balanced round robin format", two commits
+on main c24a54f. Reviewed before anything ran: every changed line read; no
+dependency, config or secret access; the 2,118-line drizzle snapshot differs
+from 0020 only by the enum value; 535 tests, typecheck and lint passed in an
+isolated checkout without the env file. Independent checks: 200 seeded draws
+for each of the 25 (players, courts) cases where the design fits 20 rounds
+were all exact; the fallback always produced valid nights in 0.7–2.2 s at 20
+rounds. Found: on coed rosters the design forces MM-v-FF games (minimum 2 of
+14 with 4+4, 4 of 33 with 6+6, 6 of 60 with 8+8; random draws 2–11) against 0
+for the regular round robin since v2.3. Owner approved the PR and decided the
+format should not apply to coed nights; release as v2.4 with a thank-you to
+Alec (18birdies).
+
+- Merged Alec's commits unchanged (fast-forward), then on top:
+  gender.ts mixedRoster (2+ stated men and 2+ stated women); service.ts runs
+  the opponent planner only when the roster is not mixed, otherwise it falls
+  through to the regular round robin (gender rule, partner once);
+  PlayControls/page pass `mixed` so the play screen suggests the regular
+  length and shows play.rounds.opponentMixed; display name "Partner once,
+  face twice" (enum stays `opponent`) so it isn't confused with the
+  rating-balanced round robin; form.desc.opponent says it's for men's or
+  women's nights; release notes v2.4 (notes.v24.opponent, notes.v24.thanks)
+  in three languages.
+- Tests: mixedRoster unit tests; dev-DB test draws an 8-man night (exact: 28
+  pairs partner once, face twice) and a 4+4 night (0 MM-v-FF, 28
+  partnerships once). Migration 0021 applied to pickleplay_dev.
+- Docs: PORT §4 list and §4.9 (coed rule, contributor), PORT-v2.4.md,
+  PROJECT.md.
+- Checks: typecheck, lint, 569 tests incl. all dev DB workflows, build.
+  Browser (dev): a 5-woman night suggests "4 games each, sitting out 1 —
+  everyone partners each other once and faces each other twice" and stored 5
+  rounds, all 10 pairs once/twice; a 4+4 night suggests 7 rounds with the
+  mixed-night note; session page and create form show the new name and
+  description at 375px; /notes shows v2.4 with the thanks. Fixtures deleted.
+
 ## Opponent balanced round robin (unreleased) — Claude, 2026-12-14
 
 Request (Alec): a new format, "Opponent balanced round robin": every pair

@@ -8,6 +8,7 @@ import { getCurrentPlayer } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { players, sessions, signups } from "@/lib/db/schema";
 import { getAttending } from "@/lib/matchmaking/service";
+import { mixedRoster } from "@/lib/matchmaking/gender";
 import { sortByUsername } from "@/lib/players/sort";
 import { getT } from "@/lib/i18n/server";
 import { getAllRounds, getSessionStandings } from "@/lib/sessions/queries";
@@ -111,6 +112,9 @@ export default async function PlayPage({
   const here = from ? `/s/${id}/play?from=${encodeURIComponent(backTo)}` : `/s/${id}/play`;
 
   const attendingCount = attending.length;
+  // Two or more men and two or more women here: "partner once, face twice"
+  // draws like the regular round robin instead (v2.4).
+  const mixed = mixedRoster(attending.map((p) => p.gender ?? "unspecified"));
   // A voided match isn't waiting for a score; it has been taken out.
   const unscored = allRounds
     .flatMap((r) => r.matches)
@@ -344,6 +348,7 @@ export default async function PlayPage({
               roundsSoFar={allRounds.length}
               format={session.format}
               pairs={teamCount}
+              mixed={mixed}
             />
 
             {/*
@@ -359,6 +364,7 @@ export default async function PlayPage({
                 playedRounds={playedRounds}
                 format={session.format}
                 pairs={teamCount}
+                mixed={mixed}
               />
             ) : null}
 

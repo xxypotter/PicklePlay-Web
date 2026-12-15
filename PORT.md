@@ -401,10 +401,10 @@ applied capped at 60% (§3.6); left blank, the rating goes back to provisional.
 
 ## 4. Match formats and the generators
 
-Eight formats offered: **regular**, **opponent balanced**, **balanced**,
+Eight formats offered: **regular**, **partner once, face twice**, **balanced**,
 **gender**, **fixed**, **Swiss**, **Mini MLP**, **custom** — in that order in
 the picker (v1.8 moved Mini MLP above custom; v1.9 added Swiss above Mini MLP;
-opponent balanced, §4.9, sits under regular). Mini MLP uses the dedicated team
+v2.4 added partner once, face twice, §4.9, under regular). Mini MLP uses the dedicated team
 model in §16; Swiss is §4.8.
 (`king`, `social`, `manual` exist in the enum for old rows; don't offer them.)
 
@@ -722,7 +722,7 @@ Swiss games rate exactly like any other game; the format adds no rating rule.
 
 ---
 
-### 4.9 Opponent balanced round robin — partner once, face twice (unreleased)
+### 4.9 Partner once, face twice (v2.4, contributed by Alec, 18birdies)
 
 Enum value `opponent` (migration 0021). Goal: every pair partners exactly once
 and faces each other exactly twice. That is a *whist tournament*; it exists
@@ -747,8 +747,19 @@ pair. Pure planner: `src/lib/matchmaking/opponent.ts`.
   none), then opponent counts as even as possible, then fewest back-to-back
   rests. Moves: swap two seats in a round; swap two whole teams between games;
   trade a game and a rest between two players across two rounds.
-- Rating- and gender-blind. Only from a clean slate; rounds added later, or a
-  rebuild after scored rounds, use the regular round robin's generator.
+- Rating-blind. **Not on mixed rosters** (owner's decision, v2.4): with at
+  least two stated men and two stated women present, facing everyone twice
+  forces some MM-v-FF games — measured minimum 2 of 14 games with 4+4, 4 of 33
+  with 6+6, 6 of 60 with 8+8 (a random draw gave 2–11). So a mixed night draws
+  exactly like the regular round robin instead: gender rule, partner once.
+  `mixedRoster` in gender.ts decides; the play screen suggests the regular
+  length and says why. One-gender nights (or one player of the other gender)
+  get the design.
+- Only from a clean slate; rounds added later, or a rebuild after scored
+  rounds, use the regular round robin's generator.
+- First contributed as pull request #1 by Alec (GitHub liangbosdu), whose
+  user name here is 18birdies; displayed as "Partner once, face twice" so it
+  isn't confused with the rating-balanced round robin. Enum value `opponent`.
 
 ## 5. Session lifecycle
 

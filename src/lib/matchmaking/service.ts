@@ -20,7 +20,7 @@ import {
   type SessionHistory,
 } from "./generator";
 import { fixedRound } from "./fixed";
-import { countViolations } from "./gender";
+import { countViolations, mixedRoster } from "./gender";
 import { planOpponentBalanced } from "./opponent";
 import { planFixedPartnerRounds, planPerfectSchedule } from "./schedule";
 
@@ -212,13 +212,20 @@ export async function createAllRounds(
   }
 
   /*
-   * The opponent balanced round robin solves the whole session in one go:
-   * partner everyone once and face everyone twice where the player count and
-   * round count allow it, the most even draw it can find where they don't.
-   * Rating- and gender-blind, like the regular round robin. Only from a clean
+   * "Partner once, face twice" (format `opponent`, contributed by Alec,
+   * v2.4) solves the whole session in one go: partner everyone once and face
+   * everyone twice where the player count and round count allow it, the most
+   * even draw it can find where they don't. Rating-blind.
+   *
+   * Only on a roster where two men can't face two women. Facing everyone twice
+   * forces some of those games on a mixed roster (at least 2 of 14 with four
+   * men and four women), and coed nights keep the v2.3 rule, so a mixed night
+   * falls through and draws exactly like the regular round robin
+   * (toGeneratorFormat maps this format to "regular"). Only from a clean
    * slate, for the same reason as below; later rounds come from the generator.
    */
-  if (session.format === "opponent" && existing.length === 0) {
+  const mixed = mixedRoster(attending.map((p) => p.gender ?? "unspecified"));
+  if (session.format === "opponent" && existing.length === 0 && !mixed) {
     const planned = planOpponentBalanced(attending.length, session.courtCount, roundCount);
     if (planned && planned.rounds.length > 0) {
       await insertRounds(

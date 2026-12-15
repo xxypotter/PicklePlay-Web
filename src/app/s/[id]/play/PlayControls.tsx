@@ -38,6 +38,7 @@ export function GenerateRoundButton({
   roundsSoFar,
   format,
   pairs = Infinity,
+  mixed = false,
 }: {
   sessionId: string;
   attendingCount: number;
@@ -46,6 +47,8 @@ export function GenerateRoundButton({
   format: string;
   /** Fixed partners: complete pairs among the players here. Two are needed. */
   pairs?: number;
+  /** Two or more men and two or more women here (matchmaking/gender mixedRoster). */
+  mixed?: boolean;
 }) {
   const t = useT();
   const { run, pending, error } = useServerAction();
@@ -57,8 +60,11 @@ export function GenerateRoundButton({
   // A round robin has an exact right length; other formats get a rule of
   // thumb. Either way the organizer can override it.
   const seats = seatsFor(attendingCount, courtCount);
+  // On a mixed night "partner once, face twice" draws like the regular round
+  // robin (see createAllRounds), so suggest and describe exactly that.
+  const opponentMixed = format === "opponent" && mixed;
   const plan =
-    format === "regular"
+    format === "regular" || opponentMixed
       ? planRegularRounds(attendingCount, courtCount)
       : format === "opponent"
         ? planOpponentRounds(attendingCount, courtCount)
@@ -149,6 +155,7 @@ export function GenerateRoundButton({
             </>
           )}
         </p>
+        {opponentMixed ? <p className="hint">{t("play.rounds.opponentMixed")}</p> : null}
       </div>
     );
   }
@@ -227,6 +234,7 @@ export function RebuildMatchupsButton({
   playedRounds,
   format,
   pairs = Infinity,
+  mixed = false,
 }: {
   sessionId: string;
   attendingCount: number;
@@ -235,6 +243,8 @@ export function RebuildMatchupsButton({
   playedRounds: number;
   format: string;
   pairs?: number;
+  /** Two or more men and two or more women here; see GenerateRoundButton. */
+  mixed?: boolean;
 }) {
   const t = useT();
   const { run, pending, error } = useServerAction();
@@ -242,7 +252,7 @@ export function RebuildMatchupsButton({
   const needPairs = format === "fixed" && pairs < 2;
 
   const plan =
-    format === "regular" || format === "gender"
+    format === "regular" || format === "gender" || (format === "opponent" && mixed)
       ? planRegularRounds(attendingCount, courtCount)
       : format === "opponent"
         ? planOpponentRounds(attendingCount, courtCount)

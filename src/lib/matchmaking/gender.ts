@@ -62,3 +62,23 @@ export function countViolations(
   }
   return n;
 }
+
+/**
+ * Whether two men could face two women at all on this roster: at least two
+ * stated men and at least two stated women. Unspecified players are neutral,
+ * as everywhere in this module.
+ *
+ * "Partner once, face twice" (v2.4) uses it. Its design makes every pair meet
+ * twice across the net, which on a mixed roster forces some two-men-against-
+ * two-women games (at least 2 of 14 with four of each), so a mixed night draws
+ * like the regular round robin instead.
+ */
+export function mixedRoster(genders: readonly Gender[]): boolean {
+  let men = 0;
+  let women = 0;
+  for (const g of genders) {
+    if (g === "male") men++;
+    else if (g === "female") women++;
+  }
+  return men >= 2 && women >= 2;
+}

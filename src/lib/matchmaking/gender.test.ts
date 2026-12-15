@@ -6,7 +6,7 @@ import {
   WEIGHTS,
   type GenPlayer,
 } from "./generator";
-import { countViolations, matchViolates, type Gender } from "./gender";
+import { countViolations, matchViolates, mixedRoster, type Gender } from "./gender";
 import { planPerfectSchedule, type PlannedRound } from "./schedule";
 
 /** Deterministic PRNG, so a failure is reproducible rather than a bad night. */
@@ -353,5 +353,18 @@ describe("regular round robin keeps two men off two women (v2.3)", () => {
     const a = planPerfectSchedule(10, 2, 10, { random: mulberry(7), genders: roster(5, 5) });
     const b = planPerfectSchedule(10, 2, 10, { random: mulberry(7), genders: roster(5, 5), ratings: undefined });
     expect(a).toEqual(b);
+  });
+});
+
+describe("mixedRoster (v2.4)", () => {
+  it("is true only when two men could face two women", () => {
+    expect(mixedRoster(roster(4, 4))).toBe(true);
+    expect(mixedRoster(roster(6, 2))).toBe(true);
+    expect(mixedRoster(roster(2, 2, 4))).toBe(true);
+    expect(mixedRoster(roster(7, 1))).toBe(false);
+    expect(mixedRoster(roster(0, 8))).toBe(false);
+    expect(mixedRoster(roster(8, 0))).toBe(false);
+    // Unspecified players are neutral: they never make a roster mixed.
+    expect(mixedRoster(roster(1, 1, 6))).toBe(false);
   });
 });
