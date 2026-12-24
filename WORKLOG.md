@@ -1,5 +1,13 @@
 # Shared work log
 
+## Shorter text for "Partner once, face twice" - Claude, 2026-12-24
+
+Player feedback via the owner: the v2.4 format's explanation is too long.
+format.opponent is now just the name; form.desc.opponent, play.rounds.
+opponentMixed and notes.v24.opponent are one short line each, in three
+languages. The play screen still gives exact games-per-player numbers.
+No version bump or new note (still v2.4). Checked on dev at 375px.
+
 ## Released: v2.4 "Partner once, face twice" (PR #1 by Alec) — Claude, 2026-12-15
 
 First outside contribution: GitHub PR #1 from liangbosdu (Alec Liang, user
