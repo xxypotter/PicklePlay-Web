@@ -19,7 +19,7 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
-  { version: "2.4", date: "2026-12-15", notes: ["notes.v24.opponent", "notes.v24.thanks"] },
+  { version: "2.4", date: "2026-12-15", notes: ["notes.v24.opponent", "notes.v24.thanks", "notes.v24.regular"] },
   { version: "2.3", date: "2026-11-22", notes: ["notes.v23.names", "notes.v23.coed", "notes.v23.signin", "notes.v23.pin", "notes.v23.rankings"] },
   { version: "2.1", date: "2026-10-30", notes: ["notes.v21.rankings"] },
   { version: "2.0", date: "2026-10-23", notes: ["notes.v20.errors", "notes.v20.career", "notes.v20.reliability", "notes.v20.reseed", "notes.v20.waitlist", "notes.v20.fixed"] },

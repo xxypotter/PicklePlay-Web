@@ -1,11 +1,13 @@
 /**
  * The permission policy — who may do what.
  *
- * Deliberately free of imports beyond types: this module has to be safe for
+ * Deliberately free of imports beyond types and Refusal (which has none of its
+ * own): this module has to be safe for
  * client components, server components, and plain unit tests alike. The
  * enforcement helpers that read the current session live in permissions.ts,
  * which cannot be imported from a client bundle.
  */
+import { Refusal } from "@/lib/refusal";
 import type { Role } from "./types";
 
 /** Higher rank implies every permission of the ranks below it. */
@@ -19,15 +21,27 @@ export const canManageSessions = (role: Role) => isAtLeast(role, "admin");
 export const canManageRoles = (role: Role) => isAtLeast(role, "superadmin");
 
 /*
- * Three controls that act on the whole group at once rather than on one
- * session or one player, so they sit with the owner rather than with everyone
- * holding an admin badge.
+ * Controls that act on the whole group at once rather than on one session or
+ * one player, so they sit with the owner rather than with everyone holding an
+ * admin badge.
  */
 
 /** A rebuild moves every rating in the group in one press. */
 export const canRecomputeRatings = (role: Role) => isAtLeast(role, "superadmin");
 /** These controls also reveal whether the deploy is holding credentials. */
 export const canRunBackup = (role: Role) => isAtLeast(role, "superadmin");
+/** Closing sign-ups turns away everyone who has the link. */
+export const canManageSignups = (role: Role) => isAtLeast(role, "superadmin");
+
+/**
+ * Whose PIN may be reset.
+ *
+ * A reset is as good as taking the account over, so it follows the hierarchy
+ * strictly: an admin may reset a player, only a super admin another admin, and
+ * nobody a super admin from inside the app.
+ */
+export const canResetPin = (actor: Role, target: Role): boolean =>
+  target !== "superadmin" && isAtLeast(actor, target === "admin" ? "superadmin" : "admin");
 
 // ---------------------------------------------------------------------------
 // Session-scoped permissions
@@ -149,7 +163,7 @@ export const canAdjustRating = (
   return target.id === actor.id || target.role === "player";
 };
 
-export class PermissionError extends Error {
+export class PermissionError extends Refusal {
   constructor(message = "Not authorized.") {
     super(message);
     this.name = "PermissionError";

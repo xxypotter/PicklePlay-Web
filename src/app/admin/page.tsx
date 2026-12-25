@@ -3,11 +3,14 @@ import { notFound } from "next/navigation";
 import TopBar from "@/components/TopBar";
 import {
   canManageRoles,
+  canManageSignups,
   canRecomputeRatings,
   canRunBackup,
   isAtLeast,
 } from "@/lib/auth/policy";
 import { getCurrentPlayer } from "@/lib/auth/session";
+import { signInTrouble } from "@/lib/auth/signin-trouble";
+import { SIGNUP_DAILY_LIMIT, signupState } from "@/lib/auth/signups";
 import type { Role } from "@/lib/auth/types";
 import { getDb } from "@/lib/db";
 import { sortByUsername } from "@/lib/players/sort";
@@ -17,6 +20,8 @@ import { careerOf } from "@/lib/profile/queries";
 import BackupCard from "./BackupCard";
 import DeletedSessions, { type DeletionEntry } from "./DeletedSessions";
 import RosterCard from "./RosterCard";
+import SignInTroubleCard from "./SignInTroubleCard";
+import SignupsCard from "./SignupsCard";
 
 import { titleFor } from "@/lib/i18n/metadata";
 
@@ -51,7 +56,7 @@ export default async function AdminPage() {
           .limit(30)
       ).map((r) => ({ id: r.id, at: r.at, detail: r.detail, actor: r.actor }))
     : [];
-  const [rosterRows, lastBackupRow] = await Promise.all([
+  const [rosterRows, lastBackupRow, trouble, signups] = await Promise.all([
     db
       .select({
         id: players.id,
@@ -64,8 +69,7 @@ export default async function AdminPage() {
         localMatches: playerStats.localMatches,
       })
       .from(players)
-      .leftJoin(playerStats, eq(playerStats.playerId, players.id))
-      .limit(200),
+      .leftJoin(playerStats, eq(playerStats.playerId, players.id)),
     // A backup nobody can confirm ran is barely a backup. actorId is null when
     // the weekly cron did it, set when someone pressed the button.
     db
@@ -74,6 +78,8 @@ export default async function AdminPage() {
       .where(eq(auditLog.action, "backup.run"))
       .orderBy(desc(auditLog.createdAt))
       .limit(1),
+    signInTrouble(),
+    signupState(db),
   ]);
 
   /*
@@ -96,6 +102,7 @@ export default async function AdminPage() {
     <>
       <TopBar title={t("admin.title")} back="/me" />
       <main className="screen pt-4">
+      <SignInTroubleCard players={trouble} meRole={me.role} />
       {/*
         The controls are the owner's: the response reveals whether the deploy
         holds a working token and which repo it writes to. Everyone else gets
@@ -113,6 +120,13 @@ export default async function AdminPage() {
           <p className="hint">{t("admin.backupPlayerNote")}</p>
         </section>
       )}
+
+      <SignupsCard
+        status={signups.status}
+        recent={signups.recent}
+        limit={SIGNUP_DAILY_LIMIT}
+        canManage={canManageSignups(me.role)}
+      />
 
       <RosterCard
         roster={roster.map((p) => ({ ...p, role: p.role as Role }))}

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useServerAction } from "@/components/useServerAction";
 import { useT } from "@/lib/i18n/client";
 import { setMlpTiebreakAction } from "@/lib/mlp/actions";
 import type { Encounter } from "@/lib/mlp/rules";
@@ -14,8 +15,7 @@ export default function MlpDecision({sessionId,tie,names,locked}:{
   const savedDecision=tie.tiebreakWinner ?? (tie.stage==="robin"?"draw":"");
   const [decision,setDecision]=useState(savedDecision);
   const [note,setNote]=useState(tie.decisionNote??"");
-  const [error,setError]=useState("");
-  const [pending,start]=useTransition();
+  const {run,pending,error}=useServerAction();
   const winnerName=decision===tie.teamAId?names[0]:names[1];
   const dirty=decision!==savedDecision || note.trim()!==(tie.decisionNote??"");
   return <div className="mt-3 space-y-2 border-t border-[var(--border)] pt-3">
@@ -32,9 +32,6 @@ export default function MlpDecision({sessionId,tie,names,locked}:{
     {error?<p role="alert" className="text-sm text-[var(--danger)]">{error}</p>:null}
     <ConfirmAction label={pending?t("common.saving"):t("mlp.saveDecision")}
       confirmation={decision==="draw"?t("mlp.resultDrawConfirm"):t("mlp.winnerConfirm",{name:winnerName})}
-      disabled={pending||!decision||!dirty} onConfirm={()=>start(async()=>{
-        setError("");
-        try {await setMlpTiebreakAction(sessionId,tie.id,decision,note);} catch(e) {setError(e instanceof Error?e.message:String(e));}
-      })} />
+      disabled={pending||!decision||!dirty} onConfirm={()=>run(()=>setMlpTiebreakAction(sessionId,tie.id,decision,note))} />
   </div>;
 }

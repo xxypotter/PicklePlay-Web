@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { inTransaction, lockSession, type Transaction } from "@/lib/db/transaction";
 import { auditLog, matches, players, playerStats, rounds, sessions, signups, swissByes, swissPlayoffGames } from "@/lib/db/schema";
 import { getT } from "@/lib/i18n/server";
+import { Refusal } from "@/lib/refusal";
 import type { T } from "@/lib/i18n/translate";
 import { RATING } from "@/lib/rating/constants";
 import { requireOrganizer } from "@/lib/sessions/guards";
@@ -32,9 +33,9 @@ async function organize(
     await lockSession(tx, sessionId);
     const [session] = await tx.select({ status: sessions.status, format: sessions.format })
       .from(sessions).where(eq(sessions.id, sessionId));
-    if (!session) throw new Error(t("err.sessionGone"));
-    if (session.format !== "swiss") throw new Error(t("swiss.error.notSwiss"));
-    if (session.status !== "live") throw new Error(t("err.startFirst"));
+    if (!session) throw new Refusal(t("err.sessionGone"));
+    if (session.format !== "swiss") throw new Refusal(t("swiss.error.notSwiss"));
+    if (session.status !== "live") throw new Refusal(t("err.startFirst"));
     await work(tx, { actorId: me.id, t });
   });
   refresh(sessionId);
@@ -53,7 +54,7 @@ async function presentPairs(tx: Transaction, sessionId: string, t: T) {
     .where(and(eq(signups.sessionId, sessionId), eq(signups.state, "in"), eq(signups.attended, true)));
   const byId = new Map(rows.map((r) => [r.id, r]));
   const unpaired = rows.filter((r) => !r.partnerId || byId.get(r.partnerId)?.partnerId !== r.id);
-  if (unpaired.length) throw new Error(t("swiss.error.pairs", { count: unpaired.length }));
+  if (unpaired.length) throw new Refusal(t("swiss.error.pairs", { count: unpaired.length }));
   const pairs = rows
     .filter((r) => r.id < r.partnerId!)
     .map((r) => {
@@ -61,7 +62,7 @@ async function presentPairs(tx: Transaction, sessionId: string, t: T) {
       const rating = ((r.rating ?? RATING.DEFAULT_RATING) + (partner.rating ?? RATING.DEFAULT_RATING)) / 2;
       return { key: teamKey(r.id, partner.id), rating };
     });
-  if (!validPairCount(pairs.length)) throw new Error(t("swiss.error.pairCount", { count: pairs.length }));
+  if (!validPairCount(pairs.length)) throw new Refusal(t("swiss.error.pairCount", { count: pairs.length }));
   return pairs;
 }
 
@@ -106,11 +107,11 @@ async function insertGames(tx: Transaction, sessionId: string, roundId: string, 
 export async function drawSwissRoundAction(sessionId: string, seeded?: boolean): Promise<void> {
   await organize(sessionId, async (tx, { actorId, t }) => {
     const history = await loadSwissHistory(tx, sessionId);
-    if (history.playoffWaves > 0) throw new Error(t("swiss.error.playoffsStarted"));
+    if (history.playoffWaves > 0) throw new Refusal(t("swiss.error.playoffsStarted"));
 
     let draw: Draw;
     if (history.swissRounds.length === 0) {
-      if (typeof seeded !== "boolean") throw new Error(t("swiss.error.seeding"));
+      if (typeof seeded !== "boolean") throw new Refusal(t("swiss.error.seeding"));
       const pairs = await presentPairs(tx, sessionId, t);
       const order = seeded
         ? [...pairs].sort((x, y) => y.rating - x.rating || (x.key < y.key ? -1 : 1)).map((p) => p.key)
@@ -119,12 +120,12 @@ export async function drawSwissRoundAction(sessionId: string, seeded?: boolean):
       await tx.update(sessions).set({ swissSeeded: seeded }).where(eq(sessions.id, sessionId));
     } else {
       if (history.swissRounds.some((r) => r.games.some((g) => g.status === "scheduled"))) {
-        throw new Error(t("swiss.error.unscored"));
+        throw new Refusal(t("swiss.error.unscored"));
       }
       const next = history.swissRounds.length < maxSwissRounds(history.keys.length)
         ? nextRound(history.keys, history.swissRounds)
         : null;
-      if (!next) throw new Error(t("swiss.error.noMoreRounds"));
+      if (!next) throw new Refusal(t("swiss.error.noMoreRounds"));
       draw = next;
     }
 
@@ -156,10 +157,10 @@ async function insertPlayoffs(tx: Transaction, sessionId: string, stage: "semifi
 export async function startSwissPlayoffsAction(sessionId: string): Promise<void> {
   await organize(sessionId, async (tx, { actorId, t }) => {
     const history = await loadSwissHistory(tx, sessionId);
-    if (history.playoffWaves > 0) throw new Error(t("swiss.error.playoffsStarted"));
-    if (history.swissRounds.length < SWISS_MIN_ROUNDS_BEFORE_PLAYOFFS) throw new Error(t("swiss.error.tooFewRounds"));
+    if (history.playoffWaves > 0) throw new Refusal(t("swiss.error.playoffsStarted"));
+    if (history.swissRounds.length < SWISS_MIN_ROUNDS_BEFORE_PLAYOFFS) throw new Refusal(t("swiss.error.tooFewRounds"));
     if (history.swissRounds.some((r) => r.games.some((g) => g.status === "scheduled"))) {
-      throw new Error(t("swiss.error.unscored"));
+      throw new Refusal(t("swiss.error.unscored"));
     }
     const ranked = swissStandings(history.keys, history.swissRounds).map((r) => r.key);
     await insertPlayoffs(tx, sessionId, "semifinal", playoffWave1(ranked));
@@ -174,10 +175,10 @@ export async function startSwissPlayoffsAction(sessionId: string): Promise<void>
 export async function drawSwissFinalsAction(sessionId: string): Promise<void> {
   await organize(sessionId, async (tx, { actorId, t }) => {
     const history = await loadSwissHistory(tx, sessionId);
-    if (history.playoffWaves !== 1) throw new Error(t(history.playoffWaves ? "swiss.error.finalsDrawn" : "swiss.error.tooFewRounds"));
+    if (history.playoffWaves !== 1) throw new Refusal(t(history.playoffWaves ? "swiss.error.finalsDrawn" : "swiss.error.tooFewRounds"));
     const ranked = swissStandings(history.keys, history.swissRounds).map((r) => r.key);
     const wave2 = playoffWave2(ranked, history.playoffs.filter((g) => g.wave === 1));
-    if (!wave2) throw new Error(t("swiss.error.unscored"));
+    if (!wave2) throw new Refusal(t("swiss.error.unscored"));
     await insertPlayoffs(tx, sessionId, "final", wave2);
     await tx.insert(auditLog).values({
       actorId, action: "swiss.finals", targetType: "session", targetId: sessionId, detail: null,

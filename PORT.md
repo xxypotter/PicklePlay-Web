@@ -396,6 +396,10 @@ members.
 Self re-seed is allowed **once every 30 days** and is recorded publicly in the
 player's history. From v2.0 it takes an optional DUPR reliability, stored and
 applied capped at 60% (§3.6); left blank, the rating goes back to provisional.
+Because blank (or 0, which means the same) wipes reliability earned here, the
+form asks for a second tap when the player has any to lose, saying what it is
+now. The rating box shows the current number as a placeholder, not a prefilled
+value: they are entering their DUPR, which is a different number.
 
 ---
 
@@ -448,6 +452,9 @@ Only from a clean slate. Adding a round mid-session uses the per-round path.
 
 **Two men never face two women where the rotation allows it** (v2.3). The
 planner gets a gender per seat, exactly as for §4.4, but stays rating-blind.
+(The web app broke that from 2026-11-22 to 12-24: the code passed ratings
+whenever it passed genders, so this format drew like §4.4 and one pair met five
+times in eight games. Decide each input by format, in one tested place.)
 Coed nights run as a plain round robin had put MM against FF in 10 of 11 mixed
 sessions; the men won 28 of 32 of those games on a mean rating edge of 0.18.
 Partner coverage is unchanged — the rule only chooses who faces whom. Where the
@@ -747,14 +754,25 @@ pair. Pure planner: `src/lib/matchmaking/opponent.ts`.
   none), then opponent counts as even as possible, then fewest back-to-back
   rests. Moves: swap two seats in a round; swap two whole teams between games;
   trade a game and a rest between two players across two rounds.
-- Rating-blind. **Not on mixed rosters** (owner's decision, v2.4): with at
-  least two stated men and two stated women present, facing everyone twice
-  forces some MM-v-FF games — measured minimum 2 of 14 games with 4+4, 4 of 33
-  with 6+6, 6 of 60 with 8+8 (a random draw gave 2–11). So a mixed night draws
-  exactly like the regular round robin instead: gender rule, partner once.
-  `mixedRoster` in gender.ts decides; the play screen suggests the regular
-  length and says why. One-gender nights (or one player of the other gender)
-  get the design.
+- Rating-blind. **Not by default on mixed rosters** (owner's decision, v2.4):
+  with at least two stated men and two stated women present, facing everyone
+  twice forces some MM-v-FF games — at best 2 of 14 with 4+4, 4 of 33 with 6+6,
+  6 of 60 with 8+8. So a mixed night draws exactly like the regular round robin:
+  gender rule, partner once. `mixedRoster` in gender.ts decides. One-gender
+  nights (or one player of the other gender) get the design.
+- **The organizer may pick the design on a mixed night** (2026-12-24), where
+  one exists for that many players and courts. Two buttons above the round
+  count: "Avoid 2 men vs 2 women" (default) and "Everyone faces everyone
+  twice", which says how many of its games will be two men against two women.
+  Offered when creating the draw and when rebuilding with nothing played yet.
+  Its length is the design's, so the round count is fixed. `coedSeats` chooses
+  which seats are the men's: a man–woman swap descent from 80 fixed-seed starts,
+  equal to an exhaustive search for every split up to 17 players. The fixed seed
+  is what makes the number shown the number drawn; players are still assigned at
+  random within each gender. The request carries the length the organizer was
+  shown; if the players changed so that it no longer fits, or a game has been
+  played, it is refused before anything is deleted. "Avoid", not "never": with
+  exactly two women, they partner once and then can only face two men.
 - Only from a clean slate; rounds added later, or a rebuild after scored
   rounds, use the regular round robin's generator.
 - First contributed as pull request #1 by Alec (GitHub liangbosdu), whose
@@ -788,10 +806,13 @@ upward moves waiting players in, in join order, under the session lock — the
 same promotion that already ran when someone dropped out. **Fixed partners
 needs two pairs** before any round is built; the request is refused rather than
 stored as an empty round. **Discarding a round** is only offered on a live
-session.
+session. **Round numbers on screen are positions**, 1 to however many there are;
+the stored index can have gaps after a round in the middle is removed.
 
-A session auto-closes **48 hours** after its start time, so a night nobody ended
-doesn't linger in Upcoming. It was 24, which was too tight: closing narrows
+A session auto-closes **48 hours** after its start time, or after it was created
+if that is later, so a night nobody ended doesn't linger in Upcoming. (Counting
+from the start alone closed a night logged days afterwards the moment its page
+opened.) It was 24, which was too tight: closing narrows
 scoring to the organizer, so an early auto-close takes the pen out of the hands
 of everyone who was actually on court. A Saturday that runs late now has until
 Monday. The sweep runs lazily on page loads plus in the
@@ -877,6 +898,8 @@ each has the same permissions. The ordinary role picker only grants player/admin
 | Adjust another player's rating | admin, but only players and themselves |
 | Adjust an admin's or the superadmin's rating | superadmin only |
 | Reset a PIN | admin for players; superadmin for admins. Any 4–6 digits — a temporary PIN handed over in person (since 2026-11-07); it signs the player out everywhere and clears their failed attempts |
+| See who is having trouble signing in | admin+ |
+| Open or close sign-ups | superadmin (every admin sees the status) |
 | Recompute, backup, delete account, private sessions | superadmin |
 
 Being an admin is not permission to rewrite a peer's rating: that turns every
@@ -932,7 +955,7 @@ being shown a button that refuses them.
 | `/p/[username]` | My rating — the number, history chart, how it works. |
 | `/p/[username]/record` | My record — match stats only, no rating. |
 | `/me` | Profile, shortcuts, language, version. |
-| `/admin` | Roster, backup, recompute. |
+| `/admin` | Who can't sign in, backup, sign-ups, roster, recompute. |
 | `/notes` | Release notes. |
 
 ### Layout notes worth keeping
@@ -990,6 +1013,18 @@ Three separate things were needed, and all three matter:
 
 Reconcile in place rather than remounting — a full reload courtside loses scroll
 position and any half-entered score.
+
+### Who can't sign in (2026-12-24)
+
+The admin page opens with a card, hidden when empty, listing players who typed a
+wrong PIN and haven't got in since: how many tries, when the last one was, and
+whether they may still be signed in on another device. Tries from before the
+account existed don't count: that is a newcomer who tried to log in first and
+then signed up, and a reset would lock them out. "Reset PIN" opens the form in that
+player's own row, so the confirmation stays put after they leave the card. A
+right PIN or a reset clears a player's failed attempts, so whatever remains is
+unresolved. Kept 30 days for real usernames and 7 for unknown ones, which are
+never shown: a name nobody has may be a PIN typed in the wrong box.
 
 ### Refusals are shown, not swallowed (v2.0)
 
@@ -1098,6 +1133,11 @@ never reads as 60%. Help text now says what the data shows: about 3–4 rated
 sessions (around 27 games) to reach 60%; game count, not partner variety, is
 the binding term for almost everyone.
 
+A viewer with 24 or more rated games here who isn't listed is told only where
+they stand and what raises it. The card used to say they had "dropped off after
+a break", which was untrue for those who had never been listed; the app does not
+record whether someone ever was.
+
 ---
 
 ## 11. Localisation
@@ -1157,6 +1197,11 @@ Listed so nothing is assumed, not specified.
    Anyone with the link can register, join sessions and appear on Rankings;
    the group is kept tidy by admins, not by a gate. The first account still
    becomes the owner. The `settings` table's old `invite_code` row is unused.
+   Two brakes since 2026-12-24: at most 40 new accounts in any 24 hours, and a
+   superadmin switch on the admin page (`settings.signups_open`). The check, the
+   account and its starting rating share one transaction under a lock, so a
+   burst can't slip past the limit. When closed or full, the sign-up page says
+   so instead of showing the form; existing players log in as usual.
 4. **Push notifications** — none here. Obvious candidates: session posted, you
    were added, scores in, rating moved.
 5. **Offline scoring.** The web app assumes connectivity. A native app courtside

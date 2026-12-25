@@ -1,33 +1,22 @@
 "use server";
 
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { getDb } from "@/lib/db";
-import { auditLog, players, ratingSeeds } from "@/lib/db/schema";
+import { auditLog, players } from "@/lib/db/schema";
 import { getT } from "@/lib/i18n/server";
 import { RATING, SKILL_PICKER } from "@/lib/rating/constants";
 import { recomputeAll } from "@/lib/rating/service";
+import { safePath } from "@/lib/safe-path";
 import { hashPin, validatePin, verifyPin } from "./pin";
 import { requireLogin } from "./permissions";
 import { recordLoginAttempt, reserveLoginAttempt } from "./rate-limit";
 import { createSession, destroySession, isKnownDevice, renewSession, revokeAllSessions } from "./session";
+import { createAccount, signupState } from "./signups";
 import type { FormState } from "./types";
 import { NAME_TAKEN_KEY, normalizeUsername, validateUsername } from "./username";
 
 const str = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
-
-/**
- * Where to land after signing in.
- *
- * Someone arriving from a shared session link wants that session, not the home
- * page. Only same-site absolute paths are honoured — anything else, including
- * a protocol-relative "//example.com" that a browser would treat as external,
- * falls back to home. A redirect target taken from a URL is an open-redirect
- * hole if it isn't checked.
- */
-function safeNext(value: string): string {
-  return /^\/(?!\/)[\w\-./?=&%]*$/.test(value) ? value : "/";
-}
 
 /**
  * Postgres unique-violation. The race we care about is two people claiming the
@@ -56,14 +45,11 @@ export async function registerAction(
   formData: FormData,
 ): Promise<FormState> {
   const t = await getT();
-  const db = getDb();
+  const refusals = { closed: t("err.signupsClosed"), full: t("err.signupsFull") };
 
-  /*
-   * Sign-up is open (2026-11-28): the group invite code is gone at the owner's
-   * request, so anyone with the link can register. The first account through
-   * the door still becomes the owner — that's the bootstrap.
-   */
-  const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(players);
+  // A cheap look first, so a closed door costs no PIN hashing. createAccount decides.
+  const { status } = await signupState(getDb());
+  if (status !== "open") return { error: refusals[status] };
 
   const nameResult = validateUsername(str(formData, "username"));
   if (!nameResult.ok) return { error: t(nameResult.error), field: "username" };
@@ -110,28 +96,12 @@ export async function registerAction(
   let playerId: string;
 
   try {
-    const inserted = await db
-      .insert(players)
-      .values({
-        username: nameResult.username,
-        usernameLower: nameResult.normalized,
-        pinHash: await hashPin(pin),
-        gender,
-        // The first account ever created owns the group and is the only one who
-        // can grant admin. Everyone after it starts as a plain player.
-        role: count === 0 ? "superadmin" : "player",
-      })
-      .returning({ id: players.id });
-
-    playerId = inserted[0].id;
-
-    await db.insert(ratingSeeds).values({
-      playerId,
-      rating,
-      declaredReliability,
-      source,
-      createdBy: playerId,
-    });
+    const made = await createAccount(
+      { username: nameResult.username, usernameLower: nameResult.normalized, pinHash: await hashPin(pin), gender },
+      { rating, declaredReliability, source },
+    );
+    if ("refused" in made) return { error: refusals[made.refused] };
+    playerId = made.playerId;
   } catch (e) {
     if (isUniqueViolation(e)) return { error: t(NAME_TAKEN_KEY), field: "username" };
     throw e;
@@ -140,7 +110,8 @@ export async function registerAction(
   await recomputeAll();
   await createSession(playerId);
 
-  redirect(safeNext(str(formData, "next")));
+  // Someone arriving from a shared session link wants that session, not home.
+  redirect(safePath(str(formData, "next")));
 }
 
 export async function loginAction(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -187,7 +158,7 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
   if (!player.active) return { error: t("err.inactive"), field: "username" };
 
   await createSession(player.id);
-  redirect(safeNext(str(formData, "next")));
+  redirect(safePath(str(formData, "next")));
 }
 
 /**

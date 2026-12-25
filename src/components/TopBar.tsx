@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { getT } from "@/lib/i18n/server";
+import { safePath } from "@/lib/safe-path";
 
-/** Only same-site paths; a `from` value off a URL is otherwise a redirect hole. */
+/** Where a `?from=` back link goes: a path on this site, or the fallback. */
 export function safeFrom(value: string | undefined, fallback: string): string {
-  if (!value) return fallback;
-  return /^\/(?!\/)[\w\-./?=&%]*$/.test(value) ? value : fallback;
+  return safePath(value, fallback);
 }
 
 /**

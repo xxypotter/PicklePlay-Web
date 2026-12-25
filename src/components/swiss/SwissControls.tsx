@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import ConfirmAction from "@/components/mlp/ConfirmAction";
+import { ActionError, useServerAction } from "@/components/useServerAction";
 import { useT } from "@/lib/i18n/client";
 import { drawSwissFinalsAction, drawSwissRoundAction, startSwissPlayoffsAction } from "@/lib/swiss/actions";
 import { SWISS_MIN_ROUNDS_BEFORE_PLAYOFFS, suggestedRounds, validPairCount } from "@/lib/swiss/engine";
@@ -32,18 +33,8 @@ export default function SwissControls({
   unpaired: number;
 }) {
   const t = useT();
-  const [pending, start] = useTransition();
+  const { run, pending, error } = useServerAction();
   const [seeded, setSeeded] = useState(true);
-  const [error, setError] = useState("");
-  const run = (action: () => Promise<void>) =>
-    start(async () => {
-      setError("");
-      try {
-        await action();
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-      }
-    });
 
   const suggested = suggestedRounds(pairsReady);
   const ready = unpaired === 0 && validPairCount(pairsReady);
@@ -135,7 +126,7 @@ export default function SwissControls({
         <p className="hint">{t(phase === "done" ? "swiss.done" : "swiss.finishFinals")}</p>
       )}
 
-      {error ? <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{error}</p> : null}
+      <ActionError error={error} />
     </div>
   );
 }

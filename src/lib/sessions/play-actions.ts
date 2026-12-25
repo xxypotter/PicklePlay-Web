@@ -7,13 +7,14 @@ import type { Actor } from "@/lib/auth/policy";
 import type { FormState } from "@/lib/auth/types";
 import { getDb } from "@/lib/db";
 import { auditLog, matches, mlpTies, rounds, sessions } from "@/lib/db/schema";
-import { createAllRounds, createNextRound, getAttending } from "@/lib/matchmaking/service";
+import { canDrawExact, createAllRounds, createNextRound, getAttending } from "@/lib/matchmaking/service";
 import { requireLogin } from "@/lib/auth/permissions";
 import { canOrganizeSession, canScoreMatch, canVoidMatch, PermissionError } from "@/lib/auth/policy";
 import { finals, semiFinals, teamStandings, type PlayedMatch } from "./medal";
 import { checkManualRound } from "./manual-round";
 import { requireOrganizer, requireScorer } from "./guards";
 import { getT } from "@/lib/i18n/server";
+import { Refusal } from "@/lib/refusal";
 import { inTransaction, lockSession } from "@/lib/db/transaction";
 import { guardMlpResultChange } from "@/lib/mlp/guards";
 import { guardSwissResultChange } from "@/lib/swiss/guards";
@@ -76,7 +77,7 @@ export async function reopenSessionAction(sessionId: string): Promise<void> {
         ne(matches.status, "scheduled"), isNotNull(matches.scoreA), isNotNull(matches.scoreB),
       )))
       .limit(1);
-    if (played.length > 0) throw new Error(t("err.resultsExist"));
+    if (played.length > 0) throw new Refusal(t("err.resultsExist"));
 
     const drawn = await db
       .select({ id: matches.id })
@@ -118,11 +119,11 @@ async function requireLive(sessionId: string): Promise<void> {
     .where(eq(sessions.id, sessionId))
     .limit(1);
 
-  if (found[0]?.format === "mlp") throw new Error(t("mlp.error.managed"));
+  if (found[0]?.format === "mlp") throw new Refusal(t("mlp.error.managed"));
   // Swiss rounds are drawn from results, by the Swiss controls only.
-  if (found[0]?.format === "swiss") throw new Error(t("swiss.error.managed"));
+  if (found[0]?.format === "swiss") throw new Refusal(t("swiss.error.managed"));
   if (found[0]?.status !== "live") {
-    throw new Error(t("err.startFirst"));
+    throw new Refusal(t("err.startFirst"));
   }
 }
 
@@ -149,12 +150,14 @@ const MAX_ROUNDS = 20;
 export async function generateAllRoundsAction(
   sessionId: string,
   roundCount: number,
+  /** "Partner once, face twice" on a mixed night: the organizer chose the exact draw. */
+  exact = false,
 ): Promise<void> {
   await requireOrganizer(sessionId);
   await requireLive(sessionId);
 
   const wanted = Math.max(1, Math.min(MAX_ROUNDS, Math.floor(roundCount)));
-  await createAllRounds(sessionId, wanted);
+  await createAllRounds(sessionId, wanted, { exact });
 
   revalidatePath(`/s/${sessionId}/play`);
   revalidatePath(`/s/${sessionId}`);
@@ -261,13 +264,13 @@ export async function discardRoundAction(sessionId: string, roundId: string): Pr
   await inTransaction(async db=>{
     await lockSession(db,sessionId);
     const [session]=await db.select().from(sessions).where(eq(sessions.id,sessionId));
-    if(session?.format==="mlp") throw new Error(t("mlp.error.managed"));
+    if(session?.format==="mlp") throw new Refusal(t("mlp.error.managed"));
     // A finished night is a record; its last round is not a draft to redo.
-    if(session?.status!=="live") throw new Error(t("err.sessionClosed"));
+    if(session?.status!=="live") throw new Refusal(t("err.sessionClosed"));
     const [last]=await db.select().from(rounds).where(eq(rounds.sessionId,sessionId)).orderBy(desc(rounds.index)).limit(1);
-    if(!last || last.id!==roundId) throw new Error(t("err.roundScored"));
+    if(!last || last.id!==roundId) throw new Refusal(t("err.roundScored"));
     const settled=await db.select({id:matches.id}).from(matches).where(and(eq(matches.roundId,roundId),ne(matches.status,"scheduled"))).limit(1);
-    if(settled.length) throw new Error(t("err.roundScored"));
+    if(settled.length) throw new Refusal(t("err.roundScored"));
     await db.delete(matches).where(and(eq(matches.sessionId,sessionId),eq(matches.roundId,roundId)));
     await db.delete(rounds).where(and(eq(rounds.sessionId,sessionId),eq(rounds.id,roundId)));
   });
@@ -302,6 +305,8 @@ export async function discardRoundAction(sessionId: string, roundId: string): Pr
 export async function rebuildMatchupsAction(
   sessionId: string,
   roundCount: number,
+  /** As in generateAllRoundsAction; refused once something has been played. */
+  exact = false,
 ): Promise<void> {
   await requireOrganizer(sessionId);
   await requireLive(sessionId);
@@ -317,7 +322,7 @@ export async function rebuildMatchupsAction(
     .where(and(eq(rounds.sessionId, sessionId), ne(rounds.stage, "robin")))
     .limit(1);
 
-  if (bracket.length > 0) throw new Error((await getT())("err.rebuildAfterMedal"));
+  if (bracket.length > 0) throw new Refusal((await getT())("err.rebuildAfterMedal"));
 
   const roundRows = await db
     .select({ id: rounds.id })
@@ -336,6 +341,9 @@ export async function rebuildMatchupsAction(
 
   const settled = new Set(settledRows.map((r) => r.roundId));
   const doomed = roundRows.filter((r) => !settled.has(r.id)).map((r) => r.id);
+  const wholeNight = settled.size === 0;
+  // createAllRounds would refuse too, but by then the old draw would be gone.
+  if (exact && !(wholeNight && (await canDrawExact(sessionId, wanted)))) throw new Refusal((await getT())("err.exactGone"));
 
   if (doomed.length > 0) {
     // Matches first: `matches.round_id` is ON DELETE SET NULL, so dropping the
@@ -344,8 +352,8 @@ export async function rebuildMatchupsAction(
     await db.delete(rounds).where(inArray(rounds.id, doomed));
   }
 
-  if (settled.size === 0) {
-    await createAllRounds(sessionId, wanted);
+  if (wholeNight) {
+    await createAllRounds(sessionId, wanted, { exact });
   } else {
     for (let i = 0; i < wanted; i++) await createNextRound(sessionId);
   }
@@ -465,7 +473,7 @@ export async function createManualRoundAction(
     .where(eq(sessions.id, sessionId))
     .limit(1);
 
-  if (!found[0]) throw new Error(t("err.sessionGone"));
+  if (!found[0]) throw new Refusal(t("err.sessionGone"));
 
   /*
    * The roster comes from the database, never from the request. A well-formed
@@ -475,7 +483,7 @@ export async function createManualRoundAction(
    */
   const present = new Set((await getAttending(sessionId)).map((p) => p.id));
   const checked = checkManualRound(pairings, found[0].courtCount, present);
-  if (!checked.ok) throw new Error(t(checked.error, checked.values));
+  if (!checked.ok) throw new Refusal(t(checked.error, checked.values));
 
   await appendRound(sessionId, "robin", checked.pairings);
 }
@@ -502,7 +510,7 @@ export async function addMedalRoundAction(sessionId: string): Promise<void> {
     .where(eq(sessions.id, sessionId))
     .limit(1);
 
-  if (found[0]?.format !== "fixed") throw new Error(t("err.medalFixedOnly"));
+  if (found[0]?.format !== "fixed") throw new Refusal(t("err.medalFixedOnly"));
 
   const unscored = await db
     .select({ id: matches.id })
@@ -510,7 +518,7 @@ export async function addMedalRoundAction(sessionId: string): Promise<void> {
     .where(and(eq(matches.sessionId, sessionId), eq(matches.status, "scheduled")))
     .limit(1);
 
-  if (unscored.length > 0) throw new Error(t("err.medalNeedsAllScores"));
+  if (unscored.length > 0) throw new Refusal(t("err.medalNeedsAllScores"));
 
   const existing = await db
     .select({ id: rounds.id })
@@ -518,10 +526,10 @@ export async function addMedalRoundAction(sessionId: string): Promise<void> {
     .where(and(eq(rounds.sessionId, sessionId), ne(rounds.stage, "robin")))
     .limit(1);
 
-  if (existing.length > 0) throw new Error(t("err.medalExists"));
+  if (existing.length > 0) throw new Refusal(t("err.medalExists"));
 
   const bracket = semiFinals(teamStandings(await playedMatches(sessionId, "robin")));
-  if (!bracket) throw new Error(t("err.medalNeedsFourTeams"));
+  if (!bracket) throw new Refusal(t("err.medalNeedsFourTeams"));
 
   await appendRound(sessionId, "semifinal", bracket);
 }
@@ -558,7 +566,7 @@ export async function createCustomMedalRoundAction(
     .where(eq(sessions.id, sessionId))
     .limit(1);
 
-  if (found[0]?.format !== "fixed") throw new Error(t("err.medalFixedOnly"));
+  if (found[0]?.format !== "fixed") throw new Refusal(t("err.medalFixedOnly"));
 
   const bracketRounds = await db
     .select({ stage: rounds.stage })
@@ -566,7 +574,7 @@ export async function createCustomMedalRoundAction(
     .where(and(eq(rounds.sessionId, sessionId), ne(rounds.stage, "robin")));
 
   if (stage === "semifinal") {
-    if (bracketRounds.length > 0) throw new Error(t("err.medalExists"));
+    if (bracketRounds.length > 0) throw new Refusal(t("err.medalExists"));
 
     const unscored = await db
       .select({ id: matches.id })
@@ -574,17 +582,17 @@ export async function createCustomMedalRoundAction(
       .where(and(eq(matches.sessionId, sessionId), eq(matches.status, "scheduled")))
       .limit(1);
 
-    if (unscored.length > 0) throw new Error(t("err.medalNeedsAllScores"));
+    if (unscored.length > 0) throw new Refusal(t("err.medalNeedsAllScores"));
   } else {
-    if (bracketRounds.some((r) => r.stage === "final")) throw new Error(t("err.finalsExist"));
+    if (bracketRounds.some((r) => r.stage === "final")) throw new Refusal(t("err.finalsExist"));
     if ((await playedMatches(sessionId, "semifinal")).length !== 2) {
-      throw new Error(t("err.finalsNeedSemis"));
+      throw new Refusal(t("err.finalsNeedSemis"));
     }
   }
 
   // Exactly two matches, whichever stage: two semi-finals, or gold and bronze.
   if (!Array.isArray(pairings) || pairings.length !== 2) {
-    throw new Error(t("err.medalNeedsTwo"));
+    throw new Refusal(t("err.medalNeedsTwo"));
   }
 
   const attending = await getAttending(sessionId);
@@ -592,7 +600,7 @@ export async function createCustomMedalRoundAction(
   const partnerOf = new Map(attending.map((p) => [p.id, p.partnerId]));
 
   const checked = checkManualRound(pairings, 2, present);
-  if (!checked.ok) throw new Error(t(checked.error, checked.values));
+  if (!checked.ok) throw new Refusal(t(checked.error, checked.values));
 
   for (const [a1, a2, b1, b2] of checked.pairings) {
     for (const [x, y] of [
@@ -600,7 +608,7 @@ export async function createCustomMedalRoundAction(
       [b1, b2],
     ]) {
       if (partnerOf.get(x) !== y || partnerOf.get(y) !== x) {
-        throw new Error(t("err.medalNotAPair"));
+        throw new Refusal(t("err.medalNotAPair"));
       }
     }
   }
@@ -627,10 +635,10 @@ export async function addFinalsAction(sessionId: string): Promise<void> {
     .where(and(eq(rounds.sessionId, sessionId), eq(rounds.stage, "final")))
     .limit(1);
 
-  if (already.length > 0) throw new Error(t("err.finalsExist"));
+  if (already.length > 0) throw new Refusal(t("err.finalsExist"));
 
   const semis = await playedMatches(sessionId, "semifinal");
-  if (semis.length !== 2) throw new Error(t("err.finalsNeedSemis"));
+  if (semis.length !== 2) throw new Refusal(t("err.finalsNeedSemis"));
 
   await appendRound(sessionId, "final", finals([semis[0], semis[1]]));
 }
@@ -679,15 +687,15 @@ export async function saveScoreAction(
     await inTransaction(async tx=>{
       await lockSession(tx,sessionId ?? matchId);
       const [previous]=await tx.select().from(matches).where(eq(matches.id,matchId));
-      if(!previous) throw new Error(t("err.matchGone"));
+      if(!previous) throw new Refusal(t("err.matchGone"));
       const [scope]=sessionId ? await tx.select().from(sessions).where(eq(sessions.id,sessionId)) : [];
       if(!canScoreMatch(me,scope ?? {createdBy:null,status:"open"},[previous.a1,previous.a2,previous.b1,previous.b2].includes(me.id))) {
-        throw new Error(t("schedule.error.closed"));
+        throw new Refusal(t("schedule.error.closed"));
       }
       // Score entry cannot undo a void, even for an organizer. Use Restore.
-      if(previous.status==="void") throw new Error(t("err.scoreVoided"));
+      if(previous.status==="void") throw new Refusal(t("err.scoreVoided"));
       if(clearing) {
-        if(!scope || !canOrganizeSession(me,scope)) throw new Error(t("schedule.error.tie"));
+        if(!scope || !canOrganizeSession(me,scope)) throw new Refusal(t("schedule.error.tie"));
         if(previous.status!=="completed") return;
         await guardMlpResultChange(tx,previous);
       await guardSwissResultChange(tx,previous);
@@ -737,14 +745,14 @@ async function setMatchVoided(matchId: string, voided: boolean): Promise<void> {
     .from(matches)
     .where(eq(matches.id, matchId))
     .limit(1);
-  if (!found[0]) throw new Error(t("err.matchGone"));
+  if (!found[0]) throw new Refusal(t("err.matchGone"));
 
   await inTransaction(async tx=>{
     await lockSession(tx,found[0].sessionId ?? matchId);
     const [previous]=await tx.select().from(matches).where(eq(matches.id,matchId));
-    if(!previous) throw new Error(t("err.matchGone"));
+    if(!previous) throw new Refusal(t("err.matchGone"));
     if(previous.status===(voided?"void":"completed")) return;
-    if(previous.scoreA===null || previous.scoreB===null) throw new Error(t("err.roundScored"));
+    if(previous.scoreA===null || previous.scoreB===null) throw new Refusal(t("err.roundScored"));
     await guardMlpResultChange(tx,previous);
     await guardSwissResultChange(tx,previous);
     await tx.update(matches).set({status:voided?"void":"completed",editedAt:new Date()}).where(eq(matches.id,matchId));

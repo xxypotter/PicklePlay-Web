@@ -5,8 +5,9 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin, requireSuperAdmin } from "@/lib/auth/permissions";
 import { hashPin, validatePin } from "@/lib/auth/pin";
 import { getT } from "@/lib/i18n/server";
-import { canAdjustRating } from "@/lib/auth/policy";
+import { canAdjustRating, canResetPin } from "@/lib/auth/policy";
 import { revokeAllSessions } from "@/lib/auth/session";
+import { setSignupsOpen } from "@/lib/auth/signups";
 import type { FormState } from "@/lib/auth/types";
 import { getDb } from "@/lib/db";
 import { auditLog, loginAttempts, matches, mlpTeams, players, ratingSeeds } from "@/lib/db/schema";
@@ -180,11 +181,8 @@ export async function resetPinAction(_prev: FormState, formData: FormData): Prom
   const target = rows[0];
   if (!target) return { error: t("err.playerGone") };
 
-  if (target.role === "superadmin") {
-    return { error: t("err.superadminPin") };
-  }
-  if (target.role === "admin" && me.role !== "superadmin") {
-    return { error: t("err.adminPinNeedsSuper") };
+  if (!canResetPin(me.role, target.role)) {
+    return { error: t(target.role === "superadmin" ? "err.superadminPin" : "err.adminPinNeedsSuper") };
   }
 
   await db.update(players).set({ pinHash: await hashPin(pin) }).where(eq(players.id, targetId));
@@ -205,6 +203,16 @@ export async function resetPinAction(_prev: FormState, formData: FormData): Prom
 
   revalidatePath("/admin");
   return { ok: t("admin.pinResetDone", { name: target.username }) };
+}
+
+/** Open or close sign-ups for the whole group. Existing accounts are unaffected. */
+export async function setSignupsAction(open: boolean): Promise<void> {
+  const me = await requireSuperAdmin();
+  const db = getDb();
+  await setSignupsOpen(db, open === true, me.id);
+  await db.insert(auditLog).values({ actorId: me.id, action: open === true ? "signups.open" : "signups.close" });
+  revalidatePath("/admin");
+  revalidatePath("/register");
 }
 
 /**

@@ -23,6 +23,7 @@ import {
 import { getDb } from "@/lib/db";
 import { matches, sessions } from "@/lib/db/schema";
 import { getT } from "@/lib/i18n/server";
+import { Refusal } from "@/lib/refusal";
 
 /** The ownership and status of a session, or null if it's gone. */
 export async function loadSessionScope(sessionId: string): Promise<SessionScope | null> {
@@ -48,7 +49,7 @@ export async function requireOrganizer(
   const t = await getT(me.locale);
   const session = await loadSessionScope(sessionId);
 
-  if (!session) throw new Error(t("err.sessionGone"));
+  if (!session) throw new Refusal(t("err.sessionGone"));
   if (!canOrganizeSession(me, session)) {
     throw new PermissionError(t("err.notOrganizer"));
   }
@@ -89,7 +90,7 @@ export async function requireScorer(
     .limit(1);
 
   const match = found[0];
-  if (!match) throw new Error(t("err.matchGone"));
+  if (!match) throw new Refusal(t("err.matchGone"));
 
   // A match with no session can't be closed, so treat it as open play.
   const scope: SessionScope = match.sessionId

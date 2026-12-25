@@ -10,6 +10,7 @@ import { getDb } from "@/lib/db";
 import { mlpTeams, players, rounds, sessions, signups } from "@/lib/db/schema";
 import { requireOrganizer } from "./guards";
 import { getT } from "@/lib/i18n/server";
+import { Refusal } from "@/lib/refusal";
 import { validMlpConfig } from "@/lib/mlp/rules";
 import { validSwissConfig } from "@/lib/swiss/engine";
 
@@ -182,7 +183,7 @@ export async function rsvpAction(sessionId: string, going: boolean): Promise<voi
     await lockSession(db,sessionId);
     const session=await requireMutableRoster(db,sessionId);
     const mine=await db.select().from(signups).where(and(eq(signups.sessionId,sessionId),eq(signups.playerId,me.id)));
-    if(!canSeeSession(me,session,mine.length>0)) throw new Error((await getT())("err.sessionGone"));
+    if(!canSeeSession(me,session,mine.length>0)) throw new Refusal((await getT())("err.sessionGone"));
     if(!going) {
       await detach(db,sessionId,me.id);
       await db.delete(signups).where(and(eq(signups.sessionId,sessionId),eq(signups.playerId,me.id)));
@@ -211,7 +212,7 @@ export async function addPlayerAction(sessionId:string,playerId:string):Promise<
       const [{n}]=await db.select({n:sql<number>`count(*)::int`}).from(signups).where(and(
         eq(signups.sessionId,sessionId),eq(signups.state,"in"),eq(signups.attended,true)));
       const [existing]=await db.select().from(signups).where(and(eq(signups.sessionId,sessionId),eq(signups.playerId,playerId)));
-      if(n>=session.maxPlayers && !(existing?.state==="in" && existing.attended)) throw new Error((await getT())("mlp.error.teams"));
+      if(n>=session.maxPlayers && !(existing?.state==="in" && existing.attended)) throw new Refusal((await getT())("mlp.error.teams"));
     }
     await db.execute(sql`insert into ${signups} (session_id,player_id,state,waitlist_pos,added_by_organizer,attended)
       values (${sessionId}::uuid,${playerId}::uuid,'in',null,true,true)
@@ -242,7 +243,7 @@ export async function setAttendanceAction(sessionId:string,playerId:string,atten
       const [{n}]=await db.select({n:sql<number>`count(*)::int`}).from(signups).where(and(
         eq(signups.sessionId,sessionId),eq(signups.state,"in"),eq(signups.attended,true)));
       const [existing]=await db.select().from(signups).where(and(eq(signups.sessionId,sessionId),eq(signups.playerId,playerId)));
-      if(n>=session.maxPlayers && !existing?.attended) throw new Error((await getT())("mlp.error.teams"));
+      if(n>=session.maxPlayers && !existing?.attended) throw new Refusal((await getT())("mlp.error.teams"));
     }
     await db.update(signups).set({attended}).where(and(eq(signups.sessionId,sessionId),eq(signups.playerId,playerId)));
     if(!attended) { await promote(db,sessionId,session.maxPlayers); await resequence(db,sessionId); }
@@ -258,12 +259,12 @@ export async function setPartnerAction(sessionId:string,playerId:string,partnerI
     await lockSession(db,sessionId);
     const session=await requireMutableRoster(db,sessionId);
     // Swiss pairs are set the same way; the roster lock above freezes them at round 1.
-    if(session.format!=="fixed" && session.format!=="swiss") throw new Error(t("err.pairsLocked"));
+    if(session.format!=="fixed" && session.format!=="swiss") throw new Refusal(t("err.pairsLocked"));
     const bracket=await db.select().from(rounds).where(and(eq(rounds.sessionId,sessionId),sql`${rounds.stage} <> 'robin'`)).limit(1);
-    if(bracket.length) throw new Error(t("err.rebuildAfterMedal"));
+    if(bracket.length) throw new Refusal(t("err.rebuildAfterMedal"));
     const roster=await db.select().from(signups).where(and(eq(signups.sessionId,sessionId),eq(signups.state,"in"),eq(signups.attended,true)));
     if(!roster.some(p=>p.playerId===playerId) || (partnerId && (partnerId===playerId || !roster.some(p=>p.playerId===partnerId)))) {
-      throw new Error(t("err.medalNotAPair"));
+      throw new Refusal(t("err.medalNotAPair"));
     }
     await detach(db,sessionId,playerId);
     if(partnerId) {

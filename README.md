@@ -1,4 +1,4 @@
-# PicklePlay
+# Xupr
 
 Mobile pickleball session organizer, personal ratings and match records.
 Production: https://pickle-play-web.vercel.app/

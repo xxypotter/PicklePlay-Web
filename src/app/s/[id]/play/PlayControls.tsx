@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useT } from "@/lib/i18n/client";
 import {
   planCasualRounds,
@@ -8,6 +8,7 @@ import {
   planRegularRounds,
   seatsFor,
   splitsEvenly,
+  type ExactOnMixed,
 } from "@/lib/matchmaking/plan";
 import {
   addPlayerAction,
@@ -31,6 +32,50 @@ import {
   startSessionAction,
 } from "@/lib/sessions/play-actions";
 
+/**
+ * A mixed night of "partner once, face twice" has two honest draws, and the
+ * organizer picks: keep two men off two women (the default, drawn like the
+ * regular round robin), or the exact design, with the price said up front.
+ */
+function MixedChoice({
+  exact,
+  onChange,
+  info,
+}: {
+  exact: boolean;
+  onChange: (exact: boolean) => void;
+  info: ExactOnMixed;
+}) {
+  const t = useT();
+  return (
+    <div className="mb-4">
+      <p className="label">{t("play.mixed.label")}</p>
+      <div className="grid grid-cols-2 gap-2">
+        {[false, true].map((value) => (
+          <button
+            key={String(value)}
+            type="button"
+            aria-pressed={exact === value}
+            onClick={() => onChange(value)}
+            className={`rounded-xl border px-3 py-2.5 text-sm font-medium ${
+              exact === value
+                ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]"
+                : "border-[var(--border)] bg-[var(--surface)]"
+            }`}
+          >
+            {t(value ? "play.mixed.exact" : "play.mixed.coed")}
+          </button>
+        ))}
+      </div>
+      <p className="hint">
+        {exact
+          ? t("play.mixed.exactHint", { clashes: info.clashes, games: info.games })
+          : t("play.mixed.coedHint")}
+      </p>
+    </div>
+  );
+}
+
 export function GenerateRoundButton({
   sessionId,
   attendingCount,
@@ -39,6 +84,7 @@ export function GenerateRoundButton({
   format,
   pairs = Infinity,
   mixed = false,
+  exactMixed = null,
 }: {
   sessionId: string;
   attendingCount: number;
@@ -49,10 +95,14 @@ export function GenerateRoundButton({
   pairs?: number;
   /** Two or more men and two or more women here (matchmaking/gender mixedRoster). */
   mixed?: boolean;
+  /** On such a night, what the exact draw would cost; null when there isn't one. */
+  exactMixed?: ExactOnMixed | null;
 }) {
   const t = useT();
   const { run, pending, error } = useServerAction();
   const [armed, setArmed] = useState(false);
+  const [wantsExact, setWantsExact] = useState(false);
+  const exact = wantsExact && exactMixed !== null;
   const tooFew = attendingCount < 4;
   // Fixed partners plays pairs: four unpaired people are not two teams.
   const needPairs = format === "fixed" && pairs < 2;
@@ -61,8 +111,9 @@ export function GenerateRoundButton({
   // thumb. Either way the organizer can override it.
   const seats = seatsFor(attendingCount, courtCount);
   // On a mixed night "partner once, face twice" draws like the regular round
-  // robin (see createAllRounds), so suggest and describe exactly that.
-  const opponentMixed = format === "opponent" && mixed;
+  // robin (see createAllRounds) unless the organizer picks the exact design,
+  // so suggest and describe whichever it will be.
+  const opponentMixed = format === "opponent" && mixed && !exact;
   const plan =
     format === "regular" || opponentMixed
       ? planRegularRounds(attendingCount, courtCount)
@@ -78,7 +129,8 @@ export function GenerateRoundButton({
   // Text, not a number: coercing every keystroke made the box impossible to
   // clear and retype.
   const [roundsText, setRoundsText] = useState(String(suggested));
-  const rounds = Number.parseInt(roundsText, 10);
+  // The exact design has one length, so there is nothing to type.
+  const rounds = exact ? exactMixed.rounds : Number.parseInt(roundsText, 10);
   const roundsValid = Number.isInteger(rounds) && rounds >= 1 && rounds <= 20;
 
   const gamesEach = seats > 0 && roundsValid ? (rounds * seats) / attendingCount : null;
@@ -98,6 +150,9 @@ export function GenerateRoundButton({
   if (roundsSoFar === 0) {
     return (
       <div className="mt-4">
+        {exactMixed ? (
+          <MixedChoice exact={exact} onChange={setWantsExact} info={exactMixed} />
+        ) : null}
         <label className="label" htmlFor="roundCount">
           {t("play.howManyRounds")}
         </label>
@@ -107,14 +162,15 @@ export function GenerateRoundButton({
             type="text"
             inputMode="numeric"
             autoComplete="off"
-            value={roundsText}
+            value={exact ? String(rounds) : roundsText}
+            disabled={exact}
             onChange={(e) => setRoundsText(e.target.value.replace(/\D/g, "").slice(0, 2))}
-            className="field w-24"
+            className="field w-24 disabled:opacity-60"
           />
           <button
             type="button"
             disabled={pending || !roundsValid || needPairs}
-            onClick={() => run(() => generateAllRoundsAction(sessionId, rounds))}
+            onClick={() => run(() => generateAllRoundsAction(sessionId, rounds, exact))}
             className="btn-primary flex-1 disabled:opacity-40"
           >
             {pending ? t("play.building") : t("play.createAll")}
@@ -155,7 +211,7 @@ export function GenerateRoundButton({
             </>
           )}
         </p>
-        {opponentMixed ? <p className="hint">{t("play.rounds.opponentMixed")}</p> : null}
+        {opponentMixed && !exactMixed ? <p className="hint">{t("play.rounds.opponentMixed")}</p> : null}
       </div>
     );
   }
@@ -235,6 +291,7 @@ export function RebuildMatchupsButton({
   format,
   pairs = Infinity,
   mixed = false,
+  exactMixed = null,
 }: {
   sessionId: string;
   attendingCount: number;
@@ -245,10 +302,14 @@ export function RebuildMatchupsButton({
   pairs?: number;
   /** Two or more men and two or more women here; see GenerateRoundButton. */
   mixed?: boolean;
+  /** As there. Null once a round has been played: only a whole night can be exact. */
+  exactMixed?: ExactOnMixed | null;
 }) {
   const t = useT();
   const { run, pending, error } = useServerAction();
   const [armed, setArmed] = useState(false);
+  const [wantsExact, setWantsExact] = useState(false);
+  const exact = wantsExact && exactMixed !== null;
   const needPairs = format === "fixed" && pairs < 2;
 
   const plan =
@@ -260,7 +321,7 @@ export function RebuildMatchupsButton({
   const suggested = plan?.rounds ?? planCasualRounds(attendingCount, courtCount);
 
   const [roundsText, setRoundsText] = useState(String(suggested));
-  const rounds = Number.parseInt(roundsText, 10);
+  const rounds = exact ? exactMixed.rounds : Number.parseInt(roundsText, 10);
   const roundsValid = Number.isInteger(rounds) && rounds >= 1 && rounds <= 20;
 
   if (attendingCount < 4) return null;
@@ -269,6 +330,9 @@ export function RebuildMatchupsButton({
     <div className="mt-3 border-t border-[var(--border)] pt-3">
       {armed ? (
         <div className="mb-2">
+          {exactMixed ? (
+            <MixedChoice exact={exact} onChange={setWantsExact} info={exactMixed} />
+          ) : null}
           <label className="label" htmlFor="rebuildCount">
             {t("play.howManyRounds")}
           </label>
@@ -277,9 +341,10 @@ export function RebuildMatchupsButton({
             type="text"
             inputMode="numeric"
             autoComplete="off"
-            value={roundsText}
+            value={exact ? String(rounds) : roundsText}
+            disabled={exact}
             onChange={(e) => setRoundsText(e.target.value.replace(/\D/g, "").slice(0, 2))}
-            className="field w-24"
+            className="field w-24 disabled:opacity-60"
           />
         </div>
       ) : null}
@@ -292,7 +357,7 @@ export function RebuildMatchupsButton({
             setArmed(true);
             return;
           }
-          run(() => rebuildMatchupsAction(sessionId, rounds), () => setArmed(false));
+          run(() => rebuildMatchupsAction(sessionId, rounds, exact), () => setArmed(false));
         }}
         className={`w-full rounded-xl px-4 py-3 text-sm font-semibold disabled:opacity-50 ${
           armed ? "bg-[var(--accent)] text-white" : "border border-[var(--border)]"
@@ -628,20 +693,10 @@ export function ReopenSessionButton({
   scored?: number;
 }) {
   const t = useT();
-  const [pending, start] = useTransition();
+  const { run, pending, error } = useServerAction();
   const [armed, setArmed] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  const go = () =>
-    start(async () => {
-      try {
-        await reopenSessionAction(sessionId);
-        setError(null);
-        setArmed(false);
-      } catch (e) {
-        setError(e instanceof Error ? e.message : t("play.reopenFailed"));
-      }
-    });
+  const go = () => run(() => reopenSessionAction(sessionId), () => setArmed(false));
 
   return (
     <div className="mt-3">
@@ -685,11 +740,7 @@ export function ReopenSessionButton({
           </button>
         </>
       ) : null}
-      {error ? (
-        <p role="alert" className="hint text-[var(--danger)]">
-          {error}
-        </p>
-      ) : null}
+      <ActionError error={error} />
     </div>
   );
 }

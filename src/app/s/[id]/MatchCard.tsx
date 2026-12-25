@@ -1,7 +1,8 @@
 "use client";
 
-import { Fragment, useActionState, useState, useTransition } from "react";
+import { Fragment, useActionState, useState } from "react";
 import Avatar from "@/components/Avatar";
+import { ActionError, useServerAction } from "@/components/useServerAction";
 import type { FormState } from "@/lib/auth/types";
 import { useT } from "@/lib/i18n/client";
 import type { T } from "@/lib/i18n/translate";
@@ -59,7 +60,7 @@ export default function MatchCard({
 }) {
   const t = useT();
   const [state, action, pending] = useActionState(saveScoreAction, {} as FormState);
-  const [voiding, startVoid] = useTransition();
+  const { run, pending: voiding, error: voidError } = useServerAction();
   const [a, setA] = useState(String(match.scoreA ?? 0));
   const [b, setB] = useState(String(match.scoreB ?? 0));
 
@@ -112,13 +113,14 @@ export default function MatchCard({
           <button
             type="button"
             disabled={voiding}
-            onClick={() => startVoid(() => void restoreMatchAction(match.id))}
+            onClick={() => run(() => restoreMatchAction(match.id))}
             className="mt-2 w-full text-xs font-semibold text-[var(--accent)] underline
               disabled:opacity-50"
           >
             {voiding ? t("schedule.restoring") : t("schedule.restore")}
           </button>
         ) : null}
+        <ActionError error={voidError} />
       </div>
     );
   }
@@ -196,13 +198,14 @@ export default function MatchCard({
         <button
           type="button"
           disabled={voiding}
-          onClick={() => startVoid(() => void voidMatchAction(match.id))}
+          onClick={() => run(() => voidMatchAction(match.id))}
           className="mt-3 w-full text-xs font-semibold text-[var(--muted)] underline
             disabled:opacity-50"
         >
           {voiding ? t("schedule.voiding") : t("schedule.void")}
         </button>
       ) : null}
+      <ActionError error={voidError} />
     </form>
   );
 }

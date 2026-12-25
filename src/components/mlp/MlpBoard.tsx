@@ -1,15 +1,14 @@
 "use client";
 import ConfirmAction from "./ConfirmAction";
 import MlpDecision from "./MlpDecision";
-import { useState, useTransition } from "react";
+import { useServerAction } from "@/components/useServerAction";
 import { useT } from "@/lib/i18n/client";
 import type { MlpData } from "@/lib/mlp/queries";
 import { encounterCount, finalsOf, GAME_KINDS, outcome, podium, roundRobinReady, standings, teamLineups, type Encounter } from "@/lib/mlp/rules";
 import { addMlpPlayoffAction, removeMlpPlayoffsAction } from "@/lib/mlp/actions";
 
 export default function MlpBoard({data,sessionId,organizer=false,live=false}:{data:MlpData;sessionId:string;organizer?:boolean;live?:boolean}) {
-  const t=useT(),[pending,start]=useTransition(),[error,setError]=useState("");
-  const run=(fn:()=>Promise<void>)=>start(async()=>{setError("");try{await fn();}catch(e){setError(e instanceof Error?e.message:String(e));}});
+  const t=useT(),{run,pending,error}=useServerAction();
   const name=(id:string)=>data.teams.find(team=>team.id===id)?.name ?? "?";
   const semis=data.ties.filter(tie=>tie.stage==="semifinal");
   // Gold and bronze are drawn together, so one "final stage" covers both.

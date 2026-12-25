@@ -17,6 +17,7 @@
  *
  * Pure, seeded and index-based, like ./schedule.ts.
  */
+import { matchViolates, type Gender } from "./gender";
 import type { PlannedMatch, PlannedRound } from "./schedule";
 
 const INF = -1;
@@ -124,6 +125,68 @@ function shuffled<T>(items: readonly T[], random: () => number): T[] {
     [out[i], out[j]] = [out[j], out[i]];
   }
   return out;
+}
+
+/** mulberry32: a fixed seed gives the same search, and so the same answer, every time. */
+function seeded(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Restarts for coedSeats. At 80 it matched an exhaustive search on every split up to 17 players. */
+const COED_RESTARTS = 80;
+
+/**
+ * Which seats of the design the men and the women should take on a mixed night.
+ *
+ * The design fixes who partners and who faces whom by seat, so seating is the
+ * only freedom left, and it decides how many games put two men against two
+ * women: with eight of each, anywhere from 6 to 11 of the 60. This finds a
+ * seating with the fewest, by swapping a man and a woman for as long as it helps, from
+ * many starting points.
+ *
+ * Deterministic on purpose. The play screen quotes the count before the
+ * organizer taps, and the draw that follows has to match it.
+ */
+export function coedSeats(genders: readonly Gender[]): { seats: Gender[]; clashes: number } | null {
+  const n = genders.length;
+  const games = whistRounds(n)?.flat();
+  if (!games) return null;
+
+  const gamesOf: PlannedMatch[][] = Array.from({ length: n }, () => []);
+  for (const g of games) for (const p of g) gamesOf[p].push(g);
+  const random = seeded(n);
+  const clash = (seats: Gender[], g: PlannedMatch) =>
+    matchViolates(seats[g[0]], seats[g[1]], seats[g[2]], seats[g[3]]) ? 1 : 0;
+  // Clashes in the games either seat plays in, a game holding both counted once.
+  const around = (seats: Gender[], i: number, j: number) =>
+    gamesOf[i].reduce((sum, g) => sum + clash(seats, g), 0) +
+    gamesOf[j].reduce((sum, g) => sum + (g.includes(i) ? 0 : clash(seats, g)), 0);
+
+  let best: { seats: Gender[]; clashes: number } | null = null;
+  for (let attempt = 0; attempt < COED_RESTARTS && best?.clashes !== 0; attempt++) {
+    const seats = shuffled(genders, random);
+    for (let improved = true; improved; ) {
+      improved = false;
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) {
+          if (seats[i] === seats[j]) continue;
+          const before = around(seats, i, j);
+          [seats[i], seats[j]] = [seats[j], seats[i]];
+          if (around(seats, i, j) < before) improved = true;
+          else [seats[i], seats[j]] = [seats[j], seats[i]];
+        }
+      }
+    }
+    const clashes = games.reduce((sum, g) => sum + clash(seats, g), 0);
+    if (!best || clashes < best.clashes) best = { seats, clashes };
+  }
+  return best;
 }
 
 /**
@@ -242,6 +305,12 @@ function backToBackRests(rounds: PlannedRound[], playerCount: number): number {
 
 export interface OpponentPlanOptions {
   random?: () => number;
+  /**
+   * Gender per player, for a mixed night whose organizer chose the exact
+   * design. Seats are then handed out by coedSeats, so two men face two women
+   * as rarely as the design allows. Ignored when the design doesn't apply.
+   */
+  genders?: readonly Gender[];
   /** Annealing steps per restart for the fallback search. */
   steps?: number;
   restarts?: number;
@@ -274,8 +343,16 @@ export function planOpponentBalanced(
   if (whistRoundCount(playerCount, courtCount) === rounds) {
     const design = whistRounds(playerCount)!;
     // Random seat labels and round order, so two nights with the same count
-    // don't produce the same draw.
-    const label = shuffled([...Array(playerCount).keys()], random);
+    // don't produce the same draw. On a mixed night the labels stay random
+    // within each gender: coedSeats says which seats are whose.
+    const order = shuffled([...Array(playerCount).keys()], random);
+    const coed = options.genders ? coedSeats(options.genders) : null;
+    const label = coed
+      ? coed.seats.map((gender) => {
+          const next = order.findIndex((p) => options.genders![p] === gender);
+          return order.splice(next, 1)[0];
+        })
+      : order;
     const relabelled = shuffled(design, random).map((round) =>
       round.map((g) => g.map((p) => label[p]) as PlannedMatch),
     );

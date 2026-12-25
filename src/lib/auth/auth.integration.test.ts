@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { config } from "dotenv";
 import { and, eq, gte, inArray, like, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { auditLog, authTokens, loginAttempts, players } from "@/lib/db/schema";
+import { auditLog, authTokens, loginAttempts, players, ratingSeeds, settings } from "@/lib/db/schema";
 import { makeT } from "@/lib/i18n/translate";
 
 const jar = new Map<string, { value: string; expires?: Date }>();
@@ -47,7 +47,7 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v2.3 sign-in: change P
     await db().delete(loginAttempts).where(like(loginAttempts.usernameLower, "v23auth_%"));
     await db().delete(auditLog).where(inArray(auditLog.action, ["auth.busy"]));
     await db().delete(auditLog).where(eq(auditLog.actorId, id));
-    await db().delete(players).where(eq(players.id, id));
+    await db().delete(players).where(like(players.usernameLower, "v23auth_%"));
   }, 30000);
 
   const form = (fields: Record<string, string>) => {
@@ -147,6 +147,88 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v2.3 sign-in: change P
       await expect(loginAction({}, form({ username: extras[4].username, pin: "1357" }))).rejects.toThrow("redirect:/");
     } finally {
       await db().delete(players).where(inArray(players.id, extras.map((x) => x.id)));
+      await db().delete(loginAttempts).where(like(loginAttempts.usernameLower, "v23auth_%"));
+    }
+  }, 60000);
+
+  it("lists real players who can't get in, and keeps their tries a month but unknown names a week", async () => {
+    const { signInTrouble } = await import("./signin-trouble");
+    const { pruneAuthTables } = await import("./housekeeping");
+    const name = username.toLowerCase();
+    const at = (days: number) => new Date(Date.now() - days * 86_400_000);
+    await db().delete(authTokens).where(eq(authTokens.playerId, id));
+    // Joined 40 days ago. The try before that was somebody without an account yet.
+    await db().update(players).set({ createdAt: at(40) }).where(eq(players.id, id));
+    await db().insert(loginAttempts).values([
+      { usernameLower: name, succeeded: false, attemptedAt: at(41) },
+      { usernameLower: name, succeeded: false, attemptedAt: at(0.5) },
+      { usernameLower: name, succeeded: false, attemptedAt: at(8) },
+      { usernameLower: name, succeeded: false, attemptedAt: at(31) },
+      { usernameLower: "v23auth_nobody", succeeded: false, attemptedAt: at(0.5) },
+      { usernameLower: "v23auth_nobody", succeeded: false, attemptedAt: at(8) },
+    ]);
+
+    const before = await signInTrouble();
+    expect(before.some((x) => x.username.startsWith("v23auth_nobody"))).toBe(false);
+    const mine = before.find((x) => x.id === id)!;
+    expect(mine).toMatchObject({ username, role: "player", tries: 3, signedIn: false });
+    expect(Math.abs(mine.lastAt.getTime() - at(0.5).getTime())).toBeLessThan(60_000);
+
+    await pruneAuthTables();
+    const left = await db().select().from(loginAttempts).where(like(loginAttempts.usernameLower, "v23auth_%"));
+    expect(left.filter((x) => x.usernameLower === name)).toHaveLength(2);
+    expect(left.filter((x) => x.usernameLower === "v23auth_nobody")).toHaveLength(1);
+
+    // Signed in elsewhere: still listed, and marked. Getting in clears it.
+    await db().insert(authTokens).values({ playerId: id, tokenHash: randomUUID(), expiresAt: at(-10) });
+    expect((await signInTrouble()).find((x) => x.id === id)).toMatchObject({ tries: 2, signedIn: true });
+    const { recordLoginAttempt } = await import("./rate-limit");
+    await recordLoginAttempt(name, true);
+    expect((await signInTrouble()).some((x) => x.id === id)).toBe(false);
+  }, 30000);
+
+  it("sign-ups: the switch, the daily limit under a race, one account per name, and no way off the site", async () => {
+    const { registerAction } = await import("./actions");
+    const { createAccount, signupState, SIGNUP_DAILY_LIMIT } = await import("./signups");
+    const { setSignupsAction } = await import("@/app/admin/actions");
+    const signUp = (name: string, extra: Record<string, string> = {}) => registerAction({}, form({
+      username: name, pin: "2468", pinConfirm: "2468", gender: "male", ratingSource: "picker", skill: "beginner", ...extra }));
+    const named = async (name: string) => (await db().select().from(players).where(eq(players.usernameLower, name)))[0];
+    const [saved] = await db().select().from(settings).where(eq(settings.key, "signups_open"));
+    const tag = id.slice(0, 6);
+    try {
+      await setSignupsAction(false);
+      expect((await signupState(db())).status).toBe("closed");
+      expect(await signUp(`v23auth_a${tag}`)).toEqual({ error: t("err.signupsClosed") });
+      expect(await named(`v23auth_a${tag}`)).toBeUndefined();
+
+      await setSignupsAction(true);
+      await expect(signUp(`v23auth_a${tag}`, { next: "/s/abc" })).rejects.toThrow("redirect:/s/abc");
+      const made = await named(`v23auth_a${tag}`);
+      expect(made).toMatchObject({ role: "player", gender: "male" });
+      expect(await db().select().from(ratingSeeds).where(eq(ratingSeeds.playerId, made.id)))
+        .toMatchObject([{ source: "picker", createdBy: made.id }]);
+      expect(await signUp(`V23auth_A${tag}`)).toEqual({ error: t("err.nameTaken"), field: "username" });
+      await expect(signUp(`v23auth_b${tag}`, { next: "//example.com" })).rejects.toThrow(/^redirect:\/$/);
+
+      // One place left, three people at once: exactly one gets it.
+      const { recent } = await signupState(db());
+      expect(recent).toBeLessThan(SIGNUP_DAILY_LIMIT);
+      const filler = Array.from({ length: SIGNUP_DAILY_LIMIT - 1 - recent }, (_, i) => `v23auth_f${i}_${tag}`);
+      if (filler.length) await db().insert(players).values(filler.map((n) => ({ username: n, usernameLower: n, pinHash: "disabled-test-only" })));
+      const race = await Promise.all(["c", "d", "e"].map((x) => createAccount(
+        { username: `v23auth_${x}${tag}`, usernameLower: `v23auth_${x}${tag}`, pinHash: "disabled-test-only", gender: "male" },
+        { rating: 3, declaredReliability: 0, source: "picker" })));
+      expect(race.filter((r) => "playerId" in r)).toHaveLength(1);
+      expect(race.filter((r) => "refused" in r && r.refused === "full")).toHaveLength(2);
+      expect(await signUp(`v23auth_g${tag}`)).toEqual({ error: t("err.signupsFull") });
+
+      const log = await db().select({ action: auditLog.action }).from(auditLog).where(and(eq(auditLog.actorId, id), like(auditLog.action, "signups.%")));
+      expect(log.map((x) => x.action).sort()).toEqual(["signups.close", "signups.open"]);
+    } finally {
+      await db().delete(settings).where(eq(settings.key, "signups_open"));
+      if (saved) await db().insert(settings).values(saved);
+      await db().delete(players).where(and(like(players.usernameLower, "v23auth_%"), sql`${players.id} <> ${id}`));
     }
   }, 60000);
 });

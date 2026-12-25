@@ -1,5 +1,72 @@
 # Shared work log
 
+## Review fixes, still v2.4 - Claude, 2026-12-24
+
+The owner approved these items from the review below and asked to keep the
+version at 2.4. Declined: a rating correction for uneven men/women games.
+
+- Regular round robin ignores ratings again. schedule.ts scheduleInputs decides
+  what the planner is told, per format, and has a test that can fail. On the
+  seven regular nights since 11-22, redrawn 25 times each with the real rosters,
+  the pair that meets most falls from 3.7 to 3.2 meetings on average; still no
+  two-men-against-two-women games.
+- Next.js 16.3.6 to 16.5.3, plus ws, sharp, semver and source-map-js; zod removed
+  (unused). npm audit reports nothing for production packages; four moderate ones
+  remain in drizzle-kit, a local tool. `next dev` 16.5 adds a second managed block
+  to AGENTS.md.
+- lib/safe-path.ts is the one check for paths taken from a URL or form.
+- Sessions close 48 h after the later of start and creation. Rounds are numbered
+  by position, so a gap in the stored index never shows; independent-audit.test
+  expected the stored one and was updated.
+- Sign-ups: 40 per 24 h and a superadmin switch (auth/signups.ts, settings row
+  signups_open). Limit, account and starting rating share one transaction under
+  advisory lock 72417003.
+- Admin lists players who typed a wrong PIN and haven't got in since; attempts
+  are kept 30 days for real usernames, 7 for others. policy.ts canResetPin is
+  now the only copy of that rule.
+- "Partner once, face twice" on a mixed night: the coed-safe draw stays the
+  default and the organizer can pick the exact one, told how many games will be
+  two men against two women. opponent.ts coedSeats matches an exhaustive search
+  on every split up to 17 players.
+- Updating a DUPR with reliability blank or 0 asks for a second tap. Rankings no
+  longer says "dropped off" to players who may never have been listed. The caps
+  of 200 (Admin) and 300 (Rankings) are gone.
+- Refusals are readable on the live site. v2.0 claimed they were shown under the
+  button; that was only true in development. In production React replaces the
+  message of anything a server action throws, so organizers saw "Minified React
+  error #441". lib/refusal.ts carries the sentence in the error's digest; all 95
+  translated throws use it and refusal.test.ts fails on a plain Error. Mini MLP,
+  Swiss and Back to setup now use the shared hook, and a refused Void or Restore,
+  which showed nothing at all, does too.
+- .github/workflows/checks.yml: typecheck, lint, unit tests and build on pull
+  requests and pushes to main; read-only token, no secrets.
+- An independent reviewer read the whole diff before release. Its six findings
+  were each confirmed here and fixed: the refusals above; newcomers who tried to
+  log in before signing up were listed as locked out; 0 reliability skipped the
+  second tap; the exact draw could be created for a different number of players
+  than the organizer was shown; two labels promised more than was true.
+- No migration. Docs: PORT §3.10, 4.1, 4.9, 5, 6, 7, 10, 12; PORT-v2.4; PROJECT.
+
+## Review of games, accounts, ratings and repo - Claude, 2026-12-24
+
+Owner request. Read-only: nothing in production or the code was changed.
+Four analysts over a sanitized snapshot, two skeptics re-checking every
+finding, then the main numbers recomputed once more. Full results are local
+only because they name players: .scratch/december-review.json.
+
+- Healthy since 11-22: 132 games by 48 players, all scored; every rated game
+  has its four rating events and the engine replay matches; no regular draw
+  put two men against two women; sliding sign-ins work.
+- Regression from 79628c2: service.ts createAllRounds passes ratings to the
+  regular format (genders are now set for it too), so it is no longer
+  rating-blind as PORT/PROJECT say. The "stays rating-blind" test compares two
+  identical calls and cannot fail. Scores and ratings are unaffected.
+- A session dated more than 48 h back is closed by closeStaleSessions as soon
+  as it is created.
+- First mixed night in the opponent format: the organizer replaced the
+  coed-safe draw by hand with the exact design.
+- The owner chose what to build; see the entry above.
+
 ## Shorter text for "Partner once, face twice" - Claude, 2026-12-24
 
 Player feedback via the owner: the v2.4 format's explanation is too long.

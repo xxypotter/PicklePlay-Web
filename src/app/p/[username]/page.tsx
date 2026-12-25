@@ -296,7 +296,11 @@ export default async function ProfilePage({
       ) : null}
 
       {isMe && stats ? (
-        <ReseedCard currentRating={stats.rating} daysUntilAllowed={daysUntilAllowed} />
+        <ReseedCard
+          currentRating={stats.rating}
+          currentReliability={Math.round(stats.reliability * 100)}
+          daysUntilAllowed={daysUntilAllowed}
+        />
       ) : null}
 
       {/*

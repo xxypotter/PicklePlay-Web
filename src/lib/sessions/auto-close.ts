@@ -10,6 +10,10 @@ import { sessions } from "@/lib/db/schema";
  * picks their phone up the next day, still gets to end it themselves — closing
  * locks scoring down to the organizer, so an early auto-close takes the pen out
  * of the hands of everyone who was on court.
+ *
+ * Counted from the later of the start time and the moment the session was
+ * created. A night logged afterwards starts in the past, and counting from the
+ * start alone closed it the instant its page opened, with nothing in it.
  */
 export const AUTO_CLOSE_HOURS = 48;
 
@@ -31,7 +35,10 @@ export async function closeStaleSessions(): Promise<number> {
     .where(
       and(
         ne(sessions.status, "closed"),
-        lt(sessions.startsAt, sql`now() - interval '${sql.raw(String(AUTO_CLOSE_HOURS))} hours'`),
+        lt(
+          sql`greatest(${sessions.startsAt}, ${sessions.createdAt})`,
+          sql`now() - interval '${sql.raw(String(AUTO_CLOSE_HOURS))} hours'`,
+        ),
       ),
     )
     .returning({ id: sessions.id });

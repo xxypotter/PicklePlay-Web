@@ -10,6 +10,7 @@ import { getDb } from "@/lib/db";
 import { matches, players, playerStats, rounds, sessions, signups } from "@/lib/db/schema";
 import { RATING } from "@/lib/rating/constants";
 import { getT } from "@/lib/i18n/server";
+import { Refusal } from "@/lib/refusal";
 import {
   applyRound,
   emptyHistory,
@@ -20,9 +21,10 @@ import {
   type SessionHistory,
 } from "./generator";
 import { fixedRound } from "./fixed";
-import { countViolations, mixedRoster } from "./gender";
+import { countViolations, mixedRoster, type Gender } from "./gender";
 import { planOpponentBalanced } from "./opponent";
-import { planFixedPartnerRounds, planPerfectSchedule } from "./schedule";
+import { exactOnMixed } from "./plan";
+import { planFixedPartnerRounds, planPerfectSchedule, scheduleInputs } from "./schedule";
 
 const GENERATOR_FORMATS: Format[] = [
   "regular",
@@ -148,10 +150,17 @@ export async function buildSessionHistory(sessionId: string): Promise<SessionHis
  * `gender` is the same problem with one extra constraint, so it shares this
  * path. Anything else keeps the old one: for balanced or social play the whole
  * point is the per-round cost function, not partnership coverage.
+ *
+ * `exact` is the organizer's choice on a mixed "partner once, face twice"
+ * night: draw the exact design, whose length they were shown and send back as
+ * `roundCount`. If the players have changed and that is no longer the design,
+ * or rounds already exist, it refuses; quietly drawing something else is not
+ * what they chose.
  */
 export async function createAllRounds(
   sessionId: string,
   roundCount: number,
+  { exact = false }: { exact?: boolean } = {},
 ): Promise<{ rounds: number; perfect: boolean; genderViolations: number }> {
   const t = await getT();
   const db = getDb();
@@ -163,9 +172,9 @@ export async function createAllRounds(
     .limit(1);
 
   const session = found[0];
-  if (!session) throw new Error(t("err.sessionGone"));
-  if (session.format === "mlp") throw new Error(t("mlp.error.setup"));
-  if (session.format === "swiss") throw new Error(t("swiss.error.managed"));
+  if (!session) throw new Refusal(t("err.sessionGone"));
+  if (session.format === "mlp") throw new Refusal(t("mlp.error.setup"));
+  if (session.format === "swiss") throw new Refusal(t("swiss.error.managed"));
 
   const existing = await db
     .select({ index: rounds.index })
@@ -174,7 +183,7 @@ export async function createAllRounds(
     .limit(1);
 
   const attending = await getAttending(sessionId);
-  if (attending.length < 4) throw new Error(t("err.needFourPresent"));
+  if (attending.length < 4) throw new Refusal(t("err.needFourPresent"));
 
   const format = toGeneratorFormat(session.format);
 
@@ -188,7 +197,7 @@ export async function createAllRounds(
   // Fixed partners plays pairs, so it needs two of them, not four players.
   // Without this the generator returned no courts and the rounds were stored
   // empty — "7 rounds" of nothing.
-  if (format === "fixed" && pairsFrom(attending).length < 2) throw new Error(t("err.needTwoPairs"));
+  if (format === "fixed" && pairsFrom(attending).length < 2) throw new Refusal(t("err.needTwoPairs"));
 
   if (format === "fixed" && existing.length === 0) {
     const pairs = pairsFrom(attending);
@@ -217,16 +226,25 @@ export async function createAllRounds(
    * everyone twice where the player count and round count allow it, the most
    * even draw it can find where they don't. Rating-blind.
    *
-   * Only on a roster where two men can't face two women. Facing everyone twice
-   * forces some of those games on a mixed roster (at least 2 of 14 with four
-   * men and four women), and coed nights keep the v2.3 rule, so a mixed night
-   * falls through and draws exactly like the regular round robin
-   * (toGeneratorFormat maps this format to "regular"). Only from a clean
+   * On a roster where two men could face two women, facing everyone twice
+   * forces some of those games (at least 2 of 14 with four men and four
+   * women). Coed nights keep the v2.3 rule, so by default a mixed night falls
+   * through and draws exactly like the regular round robin (toGeneratorFormat
+   * maps this format to "regular"). The organizer can ask for the exact design
+   * instead, seated so those games are as few as they can be. Only from a clean
    * slate, for the same reason as below; later rounds come from the generator.
    */
-  const mixed = mixedRoster(attending.map((p) => p.gender ?? "unspecified"));
-  if (session.format === "opponent" && existing.length === 0 && !mixed) {
-    const planned = planOpponentBalanced(attending.length, session.courtCount, roundCount);
+  const seatGenders = attending.map((p) => p.gender ?? "unspecified");
+  const mixed = mixedRoster(seatGenders);
+  const design = exact ? exactDrawFor(session, seatGenders, roundCount) : null;
+  if (exact && (!design || existing.length > 0)) throw new Refusal(t("err.exactGone"));
+  if (session.format === "opponent" && existing.length === 0 && (!mixed || design)) {
+    const planned = planOpponentBalanced(
+      attending.length,
+      session.courtCount,
+      roundCount,
+      design ? { genders: seatGenders } : {},
+    );
     if (planned && planned.rounds.length > 0) {
       await insertRounds(
         sessionId,
@@ -239,7 +257,11 @@ export async function createAllRounds(
           ] as [string, string, string, string]),
         ),
       );
-      return { rounds: planned.rounds.length, perfect: planned.exact, genderViolations: 0 };
+      return {
+        rounds: planned.rounds.length,
+        perfect: planned.exact,
+        genderViolations: countViolations(planned.rounds, seatGenders),
+      };
     }
   }
 
@@ -254,19 +276,10 @@ export async function createAllRounds(
    * Only from a clean slate: bolting a solved schedule onto rounds that already
    * exist would ignore the partnerships those rounds already spent.
    */
-  const wholeSession = format === "regular" || format === "gender";
-  const genders = wholeSession
-    ? attending.map((p) => p.gender ?? "unspecified")
-    : undefined;
-
-  // Ratings go in for the gender format only. The regular round robin is
-  // deliberately rating-blind, and passing them would quietly change it.
+  const inputs = format === "regular" || format === "gender" ? scheduleInputs(format, attending) : null;
   const plan =
-    wholeSession && existing.length === 0
-      ? planPerfectSchedule(attending.length, session.courtCount, roundCount, {
-          genders,
-          ratings: genders ? attending.map((p) => p.rating) : undefined,
-        })
+    inputs && existing.length === 0
+      ? planPerfectSchedule(attending.length, session.courtCount, roundCount, inputs)
       : null;
 
   /*
@@ -277,7 +290,7 @@ export async function createAllRounds(
    * its promise and accepts that one game: the planner has already ranked every
    * draw by violations first, so what remains is the arithmetic minimum.
    */
-  if (!plan || (format === "gender" && genders && countViolations(plan, genders) > 0)) {
+  if (!plan || (format === "gender" && countViolations(plan, seatGenders) > 0)) {
     for (let i = 0; i < roundCount; i++) await createNextRound(sessionId);
     return { rounds: roundCount, perfect: false, genderViolations: 0 };
   }
@@ -297,8 +310,31 @@ export async function createAllRounds(
   return {
     rounds: plan.length,
     perfect: true,
-    genderViolations: genders ? countViolations(plan, genders) : 0,
+    genderViolations: countViolations(plan, seatGenders),
   };
+}
+
+/**
+ * The exact draw, if it is still the one the organizer was shown. A design's
+ * length goes up with the number of players, so a length that no longer fits
+ * means somebody joined or left since, and the number of games they were
+ * quoted is not the number they would get.
+ */
+const exactDrawFor = (session: { format: string; courtCount: number }, genders: Gender[], rounds: number) => {
+  const design = session.format === "opponent" ? exactOnMixed(genders, session.courtCount) : null;
+  return design?.rounds === rounds ? design : null;
+};
+
+/** Whether createAllRounds would accept `exact` right now. Asked before a rebuild deletes the old draw. */
+export async function canDrawExact(sessionId: string, roundCount: number): Promise<boolean> {
+  const [session] = await getDb()
+    .select({ courtCount: sessions.courtCount, format: sessions.format })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (!session) return false;
+  const attending = await getAttending(sessionId);
+  return exactDrawFor(session, attending.map((p) => p.gender ?? "unspecified"), roundCount) !== null;
 }
 
 /**
@@ -361,13 +397,13 @@ export async function createNextRound(sessionId: string): Promise<{
     .limit(1);
 
   const session = found[0];
-  if (!session) throw new Error(t("err.sessionGone"));
-  if (session.format === "mlp") throw new Error(t("mlp.error.setup"));
-  if (session.format === "swiss") throw new Error(t("swiss.error.managed"));
+  if (!session) throw new Refusal(t("err.sessionGone"));
+  if (session.format === "mlp") throw new Refusal(t("mlp.error.setup"));
+  if (session.format === "swiss") throw new Refusal(t("swiss.error.managed"));
 
   const attending = await getAttending(sessionId);
   if (attending.length < 4) {
-    throw new Error(t("err.needFourPresent"));
+    throw new Refusal(t("err.needFourPresent"));
   }
 
   const history = await buildSessionHistory(sessionId);
@@ -377,7 +413,7 @@ export async function createNextRound(sessionId: string): Promise<{
   // A round with no courts is not a round. Fixed partners gets here with fewer
   // than two pairs; nothing else can, but an empty row is never worth storing.
   if (round.courts.length === 0) {
-    throw new Error(t(session.format === "fixed" ? "err.needTwoPairs" : "err.needFourPresent"));
+    throw new Refusal(t(session.format === "fixed" ? "err.needTwoPairs" : "err.needFourPresent"));
   }
 
   const last = await db

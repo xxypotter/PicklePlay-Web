@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { countViolations, type Gender } from "./gender";
 import {
+  coedSeats,
   pairCounts,
   planOpponentBalanced,
   whistGameCount,
@@ -7,7 +9,7 @@ import {
   whistRoundCount,
   whistRounds,
 } from "./opponent";
-import { planOpponentRounds } from "./plan";
+import { exactOnMixed, planOpponentRounds } from "./plan";
 import type { PlannedRound } from "./schedule";
 
 /** Seeded generator so failures reproduce. */
@@ -87,6 +89,72 @@ describe("planOpponentBalanced, exact", () => {
     const a = planOpponentBalanced(8, 2, 7, { random: mulberry32(1) })!;
     const b = planOpponentBalanced(8, 2, 7, { random: mulberry32(2) })!;
     expect(a.rounds).not.toEqual(b.rounds);
+  });
+});
+
+describe("the exact design on a mixed night", () => {
+  const roster = (men: number, women: number, other = 0): Gender[] => [
+    ...Array<Gender>(men).fill("male"),
+    ...Array<Gender>(women).fill("female"),
+    ...Array<Gender>(other).fill("unspecified"),
+  ];
+
+  /** Fewest two-men-v-two-women games over every way to seat `men` men, by brute force. */
+  function fewest(n: number, men: number): number {
+    const games = whistRounds(n)!.flat().map(([a, b, c, d]) => [(1 << a) | (1 << b), (1 << c) | (1 << d)]);
+    let best = Infinity;
+    for (let seats = 0; seats < 1 << n; seats++) {
+      let bits = 0;
+      for (let v = seats; v; v &= v - 1) bits++;
+      if (bits !== men) continue;
+      let clashes = 0;
+      for (const [x, y] of games) {
+        if (((seats & x) === x && !(seats & y)) || ((seats & y) === y && !(seats & x))) clashes++;
+      }
+      best = Math.min(best, clashes);
+    }
+    return best;
+  }
+
+  it.each([4, 5, 8, 9, 12, 13])("%i players: seats every split with as few clashes as possible", (n) => {
+    for (let men = 2; men <= n - 2; men++) {
+      const { seats, clashes } = coedSeats(roster(men, n - men))!;
+      expect(clashes).toBe(fewest(n, men));
+      expect(countViolations(whistRounds(n)!, seats)).toBe(clashes);
+      expect(seats.filter((g) => g === "male")).toHaveLength(men);
+    }
+  });
+
+  it.each([
+    [4, 4, 0, 2],
+    [6, 2, 0, 2],
+    [3, 3, 2, 2],
+    [5, 4, 0, 2],
+    [6, 6, 0, 3],
+    [8, 8, 0, 4],
+  ])("%i men, %i women, %i unstated on %i courts: draws exactly what was quoted, whoever sits where", (m, f, u, courts) => {
+    const n = m + f + u;
+    for (let seed = 1; seed <= 5; seed++) {
+      // Shuffled, so the seating can't rely on men being listed first.
+      const random = mulberry32(seed);
+      const genders = roster(m, f, u).map((g) => [random(), g] as const).sort((a, b) => a[0] - b[0]).map(([, g]) => g);
+      const quote = exactOnMixed(genders, courts)!;
+      const plan = planOpponentBalanced(n, courts, quote.rounds, { random, genders })!;
+      expect(plan.exact).toBe(true);
+      expect(plan.rounds).toHaveLength(quote.rounds);
+      expect(plan.rounds.flat()).toHaveLength(quote.games);
+      expect(countViolations(plan.rounds, genders)).toBe(quote.clashes);
+      const { partner, opponent } = pairCounts(plan.rounds, n);
+      expect(partner.every((x) => x === 1)).toBe(true);
+      expect(opponent.every((x) => x === 2)).toBe(true);
+    }
+  });
+
+  it("is only offered where the exact design exists", () => {
+    expect(exactOnMixed(roster(4, 4), 2)).toEqual({ rounds: 7, games: 14, clashes: 2 });
+    expect(exactOnMixed(roster(5, 5), 2)).toBeNull();
+    // 17 players need more than 20 rounds on 3 courts.
+    expect(exactOnMixed(roster(9, 8), 3)).toBeNull();
   });
 });
 

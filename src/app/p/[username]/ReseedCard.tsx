@@ -1,19 +1,24 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import type { FormState } from "@/lib/auth/types";
 import { useT } from "@/lib/i18n/client";
 import { reseedAction } from "@/lib/rating/reseed-actions";
 
 export default function ReseedCard({
   currentRating,
+  currentReliability,
   daysUntilAllowed,
 }: {
   currentRating: number;
+  /** Whole percent, as the rating page shows it. */
+  currentReliability: number;
   daysUntilAllowed: number;
 }) {
   const t = useT();
   const [state, action, pending] = useActionState(reseedAction, {} as FormState);
+  /** No reliability given and they have some to lose: the next tap goes through. */
+  const [armed, setArmed] = useState(false);
   const locked = daysUntilAllowed > 0;
 
   return (
@@ -26,7 +31,17 @@ export default function ReseedCard({
           {t.plural("reseed.locked", daysUntilAllowed, { days: daysUntilAllowed })}
         </p>
       ) : (
-        <form action={action} className="mt-4 flex flex-col gap-3">
+        <form
+          action={action}
+          onSubmit={(e) => {
+            // The server reads 0 and blank alike: back to provisional.
+            const none = !(Number(new FormData(e.currentTarget).get("reliability")) > 0);
+            const ask = none && currentReliability > 0 && !armed;
+            if (ask) e.preventDefault();
+            setArmed(ask);
+          }}
+          className="mt-4 flex flex-col gap-3"
+        >
           <div className="grid grid-cols-2 gap-3">
             <label className="text-xs text-[var(--muted)]">
               {t("reseed.dupr")}
@@ -37,7 +52,8 @@ export default function ReseedCard({
                 step="0.001"
                 min={2}
                 max={8}
-                defaultValue={currentRating.toFixed(3)}
+                // Not filled in: this is their DUPR, which isn't the number we hold.
+                placeholder={currentRating.toFixed(3)}
                 required
               />
             </label>
@@ -52,6 +68,7 @@ export default function ReseedCard({
                 min={0}
                 max={100}
                 placeholder={t("common.optional")}
+                onChange={() => setArmed(false)}
               />
             </label>
           </div>
@@ -63,8 +80,14 @@ export default function ReseedCard({
             </p>
           ) : null}
 
+          {armed ? (
+            <p role="alert" className="text-sm font-medium text-[var(--danger)]">
+              {t("reseed.blankWarning", { reliability: currentReliability })}
+            </p>
+          ) : null}
+
           <button type="submit" disabled={pending} className="btn-primary">
-            {pending ? t("reseed.updating") : t("reseed.submit")}
+            {pending ? t("reseed.updating") : t(armed ? "reseed.submitBlank" : "reseed.submit")}
           </button>
         </form>
       )}

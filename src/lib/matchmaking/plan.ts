@@ -20,7 +20,8 @@
  * C(9,2). Ask for 8 rounds instead and condition 1 fails — 64 slots over 9
  * players — so one player necessarily plays 8 while the other eight play 7.
  */
-import { whistRoundCount } from "./opponent";
+import type { Gender } from "./gender";
+import { coedSeats, whistGameCount, whistRoundCount } from "./opponent";
 
 export interface RoundPlan {
   rounds: number;
@@ -112,4 +113,26 @@ export function planOpponentRounds(
   }
   const regular = planRegularRounds(playerCount, courtCount);
   return regular ? { ...regular, exact: false } : null;
+}
+
+export interface ExactOnMixed {
+  rounds: number;
+  games: number;
+  /** Games that will put two men against two women. The draw matches this number. */
+  clashes: number;
+}
+
+/**
+ * What the exact "partner once, face twice" draw costs on a mixed night, or
+ * null when this many players on these courts have no exact draw.
+ *
+ * A mixed night draws like the regular round robin by default. The organizer
+ * may choose the exact design instead (one retyped it by hand on 2026-12-20),
+ * and this is what the play screen tells them before they do.
+ */
+export function exactOnMixed(genders: readonly Gender[], courtCount: number): ExactOnMixed | null {
+  const plan = planOpponentRounds(genders.length, courtCount);
+  if (!plan?.exact) return null;
+  const seats = coedSeats(genders);
+  return seats && { rounds: plan.rounds, games: whistGameCount(genders.length), clashes: seats.clashes };
 }

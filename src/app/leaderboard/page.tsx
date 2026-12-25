@@ -58,8 +58,7 @@ export default async function LeaderboardPage({
       .from(playerStats)
       .innerJoin(players, eq(players.id, playerStats.playerId))
       .where(eq(players.active, true))
-      .orderBy(desc(playerStats.rating))
-      .limit(300),
+      .orderBy(desc(playerStats.rating)),
   ]);
 
   /*
@@ -116,8 +115,10 @@ export default async function LeaderboardPage({
   const meEarned = !meRow
     ? 0
     : Math.floor((meRow.evidenceAt ? earnedNow(evidence(meRow), nowMs) : meRow.reliability) * 100);
-  // A regular who dropped off after a break needs a session or two, not 3–4.
-  const meLapsed = !!meRow && meRow.localMatches >= RATING.VOLUME_AT_60;
+  // The newcomer's line promises 3–4 sessions, which is wrong for someone who
+  // has played that many. We can't tell whether they were ever listed, so
+  // theirs doesn't claim they dropped off.
+  const mePlayed = !!meRow && meRow.localMatches >= RATING.VOLUME_AT_60;
 
   const base = "/leaderboard";
   // Rankings hangs off both Home and Me, so where back goes depends on which
@@ -159,7 +160,7 @@ export default async function LeaderboardPage({
         {/* Same courtesy for the other absence: say where they stand and how to get in. */}
         {meSettling ? (
           <p className="card mb-3 text-sm text-[var(--muted)]">
-            {t(meLapsed ? "rank.meLapsed" : "rank.meSettling", { reliability: meEarned })}
+            {t(mePlayed ? "rank.meBelow" : "rank.meSettling", { reliability: meEarned })}
           </p>
         ) : null}
 

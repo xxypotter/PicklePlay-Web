@@ -11,8 +11,10 @@ import {
   canAdjustRating,
   canManageRoles,
   canManageSessions,
+  canManageSignups,
   canOrganizeSession,
   canRecomputeRatings,
+  canResetPin,
   canRunBackup,
   canScoreMatch,
   canVoidMatch,
@@ -51,6 +53,17 @@ describe("what each role may do", () => {
     // who runs the group" stays true after the first promotion.
     expect(canManageRoles("admin")).toBe(false);
     expect(canManageRoles("superadmin")).toBe(true);
+  });
+
+  it("leaves opening and closing sign-ups to the super admin", () => {
+    expect(ROLES.filter(canManageSignups)).toEqual(["superadmin"]);
+  });
+
+  it("resets a PIN only below your own level, and never a super admin's", () => {
+    const may = (actor: Role) => ROLES.filter((target) => canResetPin(actor, target));
+    expect(may("player")).toEqual([]);
+    expect(may("admin")).toEqual(["player"]);
+    expect(may("superadmin")).toEqual(["player", "admin"]);
   });
 
   it("gives a plain player no management rights at all", () => {

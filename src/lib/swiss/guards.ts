@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import type { Transaction } from "@/lib/db/transaction";
 import { matches, rounds, sessions } from "@/lib/db/schema";
 import { getT } from "@/lib/i18n/server";
+import { Refusal } from "@/lib/refusal";
 
 /**
  * Don't let a result change underneath a stage that was drawn from it.
@@ -22,5 +23,5 @@ export async function guardSwissResultChange(db: Transaction, match: typeof matc
   const later = stage === "robin"
     ? stages.some((r) => r.stage !== "robin")
     : stage === "semifinal" && stages.some((r) => r.stage === "final");
-  if (later) throw new Error((await getT())("swiss.error.downstream"));
+  if (later) throw new Refusal((await getT())("swiss.error.downstream"));
 }

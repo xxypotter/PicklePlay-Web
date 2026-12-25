@@ -141,12 +141,14 @@ export async function getAllRounds(
     return null;
   };
 
-  return roundRows.map((round) => {
+  return roundRows.map((round, nth) => {
     const inRound = matchRows.filter((m) => m.roundId === round.id);
     const swissPlayoff = inRound.some((m) => m.swissKind);
     return {
     id: round.id,
-    index: round.index,
+    // Its place in the list, not the stored index: that has gaps once a round in
+    // the middle is removed, and a night then read "Round 8" first.
+    index: nth + 1,
     stage: round.stage,
     title: swissPlayoff ? t("swiss.playoffRound", { n: round.stage === "semifinal" ? 1 : 2 }) : null,
     matches: inRound

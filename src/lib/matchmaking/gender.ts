@@ -71,7 +71,7 @@ export function countViolations(
  * "Partner once, face twice" (v2.4) uses it. Its design makes every pair meet
  * twice across the net, which on a mixed roster forces some two-men-against-
  * two-women games (at least 2 of 14 with four of each), so a mixed night draws
- * like the regular round robin instead.
+ * like the regular round robin unless its organizer picks the exact design.
  */
 export function mixedRoster(genders: readonly Gender[]): boolean {
   let men = 0;

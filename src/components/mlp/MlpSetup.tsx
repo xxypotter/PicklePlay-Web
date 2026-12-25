@@ -1,6 +1,7 @@
 "use client";
 import ConfirmAction from "./ConfirmAction";
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useServerAction } from "@/components/useServerAction";
 import { useT } from "@/lib/i18n/client";
 import { correctMlpOpeningPairsAction, saveMlpTeamsAction, createMlpScheduleAction } from "@/lib/mlp/actions";
 import { members, OPENING_SLOTS, teamLineups, validateTeams, type Team, type TeamInput } from "@/lib/mlp/rules";
@@ -25,10 +26,7 @@ export default function MlpSetup({sessionId,teams,roster,locked,live,teamCount,r
       ? t("mlp.nameGender",{name:p.username,gender:t(`mlp.gender.${p.gender}`)})
       : p.username;
   const [correcting,setCorrecting]=useState(false);
-  const [pending,start]=useTransition(), [error,setError]=useState("");
-  const run=(action:()=>Promise<void>)=>start(async()=>{
-    setError("");try{await action();}catch(e){setError(e instanceof Error?e.message:String(e));}
-  });
+  const {run,pending,error}=useServerAction();
   if(locked && (!canCorrectOpeningPairs || !correcting)) return <section className="card mt-3">
     <p className="hint">{t("mlp.locked")}</p>
     <p className="hint">{t("mlp.mixedOpponents")}: {t(randomMixed?"mlp.mixedRandom":"mlp.mixedNumber")}</p>
@@ -94,7 +92,7 @@ export default function MlpSetup({sessionId,teams,roster,locked,live,teamCount,r
     {error?<p role="alert" className="mt-2 text-[var(--danger)]">{error}</p>:null}
     {correcting?<>
       <ConfirmAction label={t("mlp.applyCorrection")} confirmation={t("mlp.correctConfirm")} disabled={pending||!ready}
-        onConfirm={()=>run(async()=>{await correctMlpOpeningPairsAction(sessionId,draft);setCorrecting(false);})} className="btn-primary mt-3 w-full" />
+        onConfirm={()=>run(()=>correctMlpOpeningPairsAction(sessionId,draft),()=>setCorrecting(false))} className="btn-primary mt-3 w-full" />
       <button className="btn-ghost mt-2 w-full" disabled={pending} onClick={()=>setCorrecting(false)}>{t("mlp.cancel")}</button>
     </>:<>
       <button className="btn-primary mt-3 w-full" disabled={pending || !ready}

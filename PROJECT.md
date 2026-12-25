@@ -1,11 +1,11 @@
-# PicklePlay — shared project map
+# Xupr — shared project map
 
 Read WORKLOG.md for the active task and verified release status. Both Codex and
 Claude Code use AGENTS.md. Code and tests take precedence over the older SPEC.md.
 
 ## Stack and deployment
 
-Next.js 16.3.6 App Router, React 19, TypeScript, Tailwind 4, Drizzle and Neon
+Next.js 16.5.3 App Router, React 19, TypeScript, Tailwind 4, Drizzle and Neon
 Postgres. Public app: https://pickle-play-web.vercel.app/ . Git remote:
 https://github.com/xxypotter/PicklePlay-Web . Production follows main on Vercel;
 verify deployment after pushing, not just that git accepted the commit.
@@ -101,6 +101,23 @@ the code that depends on them, after backup and development validation.
   service.ts createAllRounds. PORT §4.9. A mixed roster (2+ stated men and
   2+ stated women) draws like the regular round robin instead
   (gender.ts mixedRoster), per the owner.
+- v2.4, continued (2026-12-24, same version at the owner's request): on a mixed
+  roster the organizer may still pick the exact design (plan.ts exactOnMixed,
+  opponent.ts coedSeats; MixedChoice in PlayControls.tsx). What the whole-session
+  planner is told comes from schedule.ts scheduleInputs, so only the gender
+  format gets ratings. Sign-ups have a daily limit and a superadmin switch
+  (auth/signups.ts, settings row signups_open). Admin lists players who can't
+  sign in (auth/signin-trouble.ts); failed attempts are kept 30 days for real
+  usernames. Any path taken from a URL goes through lib/safe-path.ts.
+- A "no" meant for the user is `throw new Refusal(t(...))` (lib/refusal.ts),
+  never a plain Error, and is shown through useServerAction. In production
+  React hides the message of anything a server action throws and only `digest`
+  gets through, so that is where Refusal carries its sentence. The development
+  server shows every message: check refusals on a production build
+  (`next build`, then `next start`).
+- GitHub runs typecheck, lint, unit tests and the build on every pull request
+  and push to main (.github/workflows/checks.yml, no secrets). The dev-database
+  tests are local only: RUN_DEV_INTEGRATION=1.
 - Session lifecycle and score writes: src/lib/sessions/. UI: src/app/s/[id]/.
   Matchups has an optional hide-scored filter, combined with player selection.
 - Planners: src/lib/matchmaking/; whole-session plans versus incremental rounds.
@@ -139,7 +156,8 @@ the code that depends on them, after backup and development validation.
 Score entry accepts either rally or traditional scoring (integer 0–99, no tied
 individual games). Margin versus expectation drives personal ratings, so a close
 loss can gain rating. Reliability declarations remain as previously approved;
-changing their policy is not part of v1.7. Automatic closure is 48h after startsAt.
+changing their policy is not part of v1.7. Automatic closure is 48h after startsAt,
+or after createdAt if that is later.
 Player capacity normally follows courts (6 per court), maximum 4 courts.
 Mini MLP permits 4–6 courts, still capped at 4/5/6 four-player teams; Swiss
 permits 4–6 courts for 12–24 players (6–12 pairs).

@@ -366,7 +366,8 @@ describe("real actions and UI queries with synthetic persistence", () => {
       b1: teams[1].w1, b2: teams[1].w2, scoreA: 11, scoreB: 7, status: "completed", mlpTieId: "old-tie", enteredBy: "old-user", editedAt: null };
     db.queue(rounds, [{ id: "old-round", index: 73, stage: "robin" }]); db.queue(matches, [oldMatch]); db.queue(players, []);
     const shown = await getAllRounds("audit-session", labels.slice(0, 4)); db.done();
-    expect(shown[0].index).toBe(73); expect(shown[0].matches[0].scoreA).toBe(11);
+    // The stored index (73) only orders the rounds; the number shown is the place in the list.
+    expect(shown[0].index).toBe(1); expect(shown[0].matches[0].scoreA).toBe(11);
     expect(shown[0].matches[0].teamA.map(p => p.id)).toEqual([teams[0].w1, teams[0].w2]);
     db.queue(mlpTeams, teams); db.queue(mlpTies, [{ id: "old-tie", index: 19, block: 12, stage: "robin", teamAId: teams[0].id, teamBId: teams[1].id, tiebreakWinner: null }]);
     db.queue(matches, [oldMatch]); db.queue(players, []);

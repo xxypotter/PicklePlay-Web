@@ -9,10 +9,13 @@ import { makeT } from "@/lib/i18n/translate";
 import type { Actor } from "@/lib/auth/policy";
 import { createMlpScheduleAction, saveMlpTeamsAction } from "@/lib/mlp/actions";
 import type { TeamInput } from "@/lib/mlp/rules";
-import { discardRoundAction, generateAllRoundsAction, generateRoundAction, reopenSessionAction, saveScoreAction, startSessionAction } from "./play-actions";
+import { discardRoundAction, generateAllRoundsAction, generateRoundAction, rebuildMatchupsAction, reopenSessionAction, saveScoreAction, startSessionAction } from "./play-actions";
 import { createSessionAction, setPartnerAction } from "./actions";
 import { updateSessionAction } from "./edit-actions";
 import { loadCopySource } from "./copy-source";
+import { closeStaleSessions } from "./auto-close";
+import { getAllRounds } from "./queries";
+import { planPerfectSchedule } from "@/lib/matchmaking/schedule";
 
 let actor: Actor;
 class Redirected extends Error { constructor(public url: string) { super(url); } }
@@ -23,6 +26,11 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/auth/permissions", () => ({ requireLogin: async () => actor, requireAdmin: async () => actor, requireSuperAdmin: async () => actor }));
 vi.mock("@/lib/i18n/server", () => ({ getT: async () => makeT("en") }));
+// The real planner, watched, so a test can see what the service told it.
+vi.mock("@/lib/matchmaking/schedule", async (original) => {
+  const real = await original<typeof import("@/lib/matchmaking/schedule")>();
+  return { ...real, planPerfectSchedule: vi.fn(real.planPerfectSchedule) };
+});
 
 describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, clearing scores and copying with players", () => {
   const ids: string[] = Array.from({ length: 18 }, () => randomUUID());
@@ -334,8 +342,85 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, cl
       const p2 = g2.flatMap((g) => [pairKey(g.a1, g.a2), pairKey(g.b1, g.b2)]);
       expect(new Set(p2).size).toBe(28);
       expect(p2).toHaveLength(28);
+
+      // The organizer may still ask for the exact design, with the fewest such
+      // games it allows: 2 of 14.
+      const exactly = async () => {
+        const games = await db().select().from(matches).where(eq(matches.sessionId, mixedNight));
+        const met = new Map<string, number>();
+        for (const g of games) for (const a of [g.a1, g.a2]) for (const b of [g.b1, g.b2]) met.set(pairKey(a, b), (met.get(pairKey(a, b)) ?? 0) + 1);
+        const clashes = games.filter((g) => {
+          const [ta, tb] = [team(g.a1, g.a2), team(g.b1, g.b2)];
+          return ta !== "mixed" && tb !== "mixed" && ta !== tb;
+        }).length;
+        return { games: games.length, clashes, everyoneTwice: met.size === 28 && [...met.values()].every((c) => c === 2) };
+      };
+      await rebuildMatchupsAction(mixedNight, 7, true);
+      expect(await exactly()).toEqual({ games: 14, clashes: 2, everyoneTwice: true });
+      await rebuildMatchupsAction(mixedNight, 7);
+      expect((await exactly()).clashes).toBe(0);
+      await rebuildMatchupsAction(mixedNight, 7, true);
+
+      // Once a game has a score the whole night can't be redrawn: refused.
+      const [scored] = await db().select().from(matches).where(eq(matches.sessionId, mixedNight)).limit(1);
+      expect(await score(scored.id, 11, 7)).toEqual({});
+      await expect(rebuildMatchupsAction(mixedNight, 7, true)).rejects.toThrow(t("err.exactGone"));
+      expect(await score(scored.id, 0, 0)).toEqual({});
+
+      // Nine rounds is what nine players were shown. One has left since, so the
+      // eight here would get a different draw: refused, and nothing is deleted.
+      await expect(rebuildMatchupsAction(mixedNight, 9, true)).rejects.toThrow(t("err.exactGone"));
+      expect(await exactly()).toEqual({ games: 14, clashes: 2, everyoneTwice: true });
+
+      // Seven players have no such design: refused, and the old draw survives.
+      const gone = and(eq(signups.sessionId, mixedNight), eq(signups.playerId, roster[7]));
+      await db().update(signups).set({ attended: false }).where(gone);
+      await expect(rebuildMatchupsAction(mixedNight, 7, true)).rejects.toThrow(t("err.exactGone"));
+      expect(await exactly()).toEqual({ games: 14, clashes: 2, everyoneTwice: true });
+      const fresh = await newSession({ format: "opponent" }, roster.slice(0, 7));
+      await expect(generateAllRoundsAction(fresh, 7, true)).rejects.toThrow(t("err.exactGone"));
+      expect(await db().select().from(rounds).where(eq(rounds.sessionId, fresh))).toHaveLength(0);
     } finally {
       await db().update(players).set({ gender: "unspecified" }).where(inArray(players.id, roster));
     }
-  }, 60000);
+  }, 90000);
+
+  it("tells the planner ratings on a gender-balanced night only, never on a regular one", async () => {
+    actor = { id: organizer, role: "admin" };
+    const told = vi.mocked(planPerfectSchedule);
+    for (const [format, hasRatings] of [["regular", false], ["gender", true]] as const) {
+      told.mockClear();
+      await generateAllRoundsAction(await newSession({ format }, ids.slice(2, 10)), 7);
+      expect(told).toHaveBeenCalledTimes(1);
+      expect(told.mock.calls[0][3]!.genders).toHaveLength(8);
+      expect(told.mock.calls[0][3]!.ratings !== undefined).toBe(hasRatings);
+    }
+  }, 30000);
+
+  it("numbers the rounds there are, and discards the last one, after one in the middle is removed", async () => {
+    actor = { id: organizer, role: "admin" };
+    const id = await newSession({}, ids.slice(2, 10));
+    await generateAllRoundsAction(id, 4);
+    const [first] = await db().select().from(rounds).where(and(eq(rounds.sessionId, id), eq(rounds.index, 1)));
+    await db().delete(matches).where(eq(matches.roundId, first.id));
+    await db().delete(rounds).where(eq(rounds.id, first.id));
+
+    const shown = await getAllRounds(id, ["1", "2"], "en");
+    expect(shown.map((r) => r.index)).toEqual([1, 2, 3]);
+    await discardRoundAction(id, shown[2].id);
+    expect((await getAllRounds(id, ["1", "2"], "en")).map((r) => r.id)).toEqual(shown.slice(0, 2).map((r) => r.id));
+  }, 30000);
+
+  it("closes a night 48 hours after it started or was created, whichever is later", async () => {
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+    const roster = ids.slice(2, 6);
+    const [loggedLate, forgotten, upcoming] = [
+      await newSession({ startsAt: daysAgo(5) }, roster),
+      await newSession({ startsAt: daysAgo(3), createdAt: daysAgo(6) }, roster),
+      await newSession({ startsAt: daysAgo(-1), createdAt: daysAgo(6) }, roster),
+    ];
+    await closeStaleSessions();
+    const status = async (id: string) => (await db().select({ s: sessions.status }).from(sessions).where(eq(sessions.id, id)))[0].s;
+    expect([await status(loggedLate), await status(forgotten), await status(upcoming)]).toEqual(["live", "closed", "live"]);
+  }, 30000);
 });

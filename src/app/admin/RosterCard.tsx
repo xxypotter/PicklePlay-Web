@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useState } from "react";
 import { ActionError, useServerAction } from "@/components/useServerAction";
+import { canResetPin } from "@/lib/auth/policy";
 import type { RecomputeSummary } from "@/lib/rating/service";
 import type { FormState, Role } from "@/lib/auth/types";
 import type { DictKey } from "@/lib/i18n/dictionaries/en";
@@ -13,6 +14,9 @@ import {
   resetPinAction,
   setRoleAction,
 } from "./actions";
+
+/** Where the sign-in trouble card sends an admin: this player's Reset PIN form. */
+export const resetPinRowId = (playerId: string) => `reset-pin-${playerId}`;
 
 export interface RosterEntry {
   id: string;
@@ -45,9 +49,6 @@ export default function RosterCard({
   meId: string;
 }) {
   const t = useT();
-  /** Mirrors resetPinAction's rule; the server is what actually enforces it. */
-  const canResetPin = (role: Role) =>
-    role !== "superadmin" && (role !== "admin" || meRole === "superadmin");
   /*
    * Mirrors canAdjustRating. An admin may correct a player, and themselves —
    * not a peer, and not the owner. Hiding it is a courtesy; adjustRatingAction
@@ -256,7 +257,8 @@ export default function RosterCard({
                 </div>
               ) : null}
 
-              {canResetPin(p.role) ? <ResetPinForm playerId={p.id} /> : null}
+              {/* The server applies the same rule; hiding it is a courtesy. */}
+              {canResetPin(meRole, p.role) ? <ResetPinForm playerId={p.id} /> : null}
             </li>
           );
         })}
@@ -279,7 +281,7 @@ function ResetPinForm({ playerId }: { playerId: string }) {
   const t = useT();
   const [state, action, pending] = useActionState(resetPinAction, {} as FormState);
   return (
-    <details className="mt-1.5">
+    <details id={resetPinRowId(playerId)} className="mt-1.5">
       <summary className="cursor-pointer text-xs font-semibold text-[var(--muted)]">
         {t("admin.resetPin")}
       </summary>

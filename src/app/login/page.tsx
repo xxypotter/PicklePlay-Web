@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentPlayer } from "@/lib/auth/session";
 import { LanguageSwitch } from "@/components/LanguageCard";
 import { getLocale, getT } from "@/lib/i18n/server";
+import { safePath } from "@/lib/safe-path";
 import LoginForm from "./LoginForm";
 
 import { titleFor } from "@/lib/i18n/metadata";
@@ -13,8 +14,8 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ next?: string }>;
 }) {
-  const { next } = await searchParams;
-  if (await getCurrentPlayer()) redirect(next?.startsWith("/") ? next : "/");
+  const next = safePath((await searchParams).next, "");
+  if (await getCurrentPlayer()) redirect(next || "/");
 
   const t = await getT();
   const locale = await getLocale();
@@ -24,7 +25,7 @@ export default async function LoginPage({
       <h1 className="text-2xl font-bold">{t("auth.loginTitle")}</h1>
       <p className="mt-2 mb-5 text-[var(--muted)]">{t("auth.loginLead")}</p>
       <LanguageSwitch current={locale} />
-      <LoginForm next={next ?? ""} />
+      <LoginForm next={next} />
     </main>
   );
 }

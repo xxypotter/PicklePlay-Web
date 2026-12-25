@@ -9,6 +9,7 @@ import { getDb } from "@/lib/db";
 import { players, sessions, signups } from "@/lib/db/schema";
 import { getAttending } from "@/lib/matchmaking/service";
 import { mixedRoster } from "@/lib/matchmaking/gender";
+import { exactOnMixed } from "@/lib/matchmaking/plan";
 import { sortByUsername } from "@/lib/players/sort";
 import { getT } from "@/lib/i18n/server";
 import { getAllRounds, getSessionStandings } from "@/lib/sessions/queries";
@@ -113,8 +114,10 @@ export default async function PlayPage({
 
   const attendingCount = attending.length;
   // Two or more men and two or more women here: "partner once, face twice"
-  // draws like the regular round robin instead (v2.4).
-  const mixed = mixedRoster(attending.map((p) => p.gender ?? "unspecified"));
+  // draws like the regular round robin (v2.4) unless the organizer asks for
+  // the exact design, which only a night with nothing played yet can still be.
+  const genders = attending.map((p) => p.gender ?? "unspecified");
+  const mixed = mixedRoster(genders);
   // A voided match isn't waiting for a score; it has been taken out.
   const unscored = allRounds
     .flatMap((r) => r.matches)
@@ -127,6 +130,11 @@ export default async function PlayPage({
   const playedRounds = allRounds.filter((r) =>
     r.matches.some((m) => m.completed || m.voided),
   ).length;
+
+  const exactMixed =
+    session.format === "opponent" && session.status === "live" && mixed && playedRounds === 0
+      ? exactOnMixed(genders, session.courtCount)
+      : null;
 
   // Back to setup deletes the draw, but only while no game has a result.
   const drawnMatches = allRounds.flatMap((r) => r.matches);
@@ -314,8 +322,9 @@ export default async function PlayPage({
           session before creating matches", which is a baffling thing to be told
           about a session that already happened.
 
-          A session can close on its own (48h after its start time), so this is
-          reachable without anyone pressing anything.
+          A session can close on its own (48h after its start time, or after it
+          was created if that is later), so this is reachable without anyone
+          pressing anything.
         */}
         {session.status === "open" ? (
           <>
@@ -349,6 +358,7 @@ export default async function PlayPage({
               format={session.format}
               pairs={teamCount}
               mixed={mixed}
+              exactMixed={exactMixed}
             />
 
             {/*
@@ -365,6 +375,7 @@ export default async function PlayPage({
                 format={session.format}
                 pairs={teamCount}
                 mixed={mixed}
+                exactMixed={exactMixed}
               />
             ) : null}
 

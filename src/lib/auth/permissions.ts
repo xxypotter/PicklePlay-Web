@@ -24,7 +24,7 @@ export async function requireLogin(): Promise<CurrentPlayer> {
 
 export async function requireRole(minimum: Role): Promise<CurrentPlayer> {
   const me = await requireLogin();
-  if (!isAtLeast(me.role, minimum)) throw new PermissionError();
+  if (!isAtLeast(me.role, minimum)) throw new PermissionError((await getT())("err.notAuthorized"));
   return me;
 }
 

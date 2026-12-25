@@ -7,7 +7,7 @@ import {
   type GenPlayer,
 } from "./generator";
 import { countViolations, matchViolates, mixedRoster, type Gender } from "./gender";
-import { planPerfectSchedule, type PlannedRound } from "./schedule";
+import { planPerfectSchedule, scheduleInputs, type PlannedRound } from "./schedule";
 
 /** Deterministic PRNG, so a failure is reproducible rather than a bad night. */
 function mulberry(seed: number): () => number {
@@ -347,12 +347,16 @@ describe("regular round robin keeps two men off two women (v2.3)", () => {
     }
   });
 
-  it("stays rating-blind: the regular whole-session draw is not handed ratings", () => {
-    // Same seed and genders, with and without ratings in the options the
-    // service passes for this format (none): identical plans.
-    const a = planPerfectSchedule(10, 2, 10, { random: mulberry(7), genders: roster(5, 5) });
-    const b = planPerfectSchedule(10, 2, 10, { random: mulberry(7), genders: roster(5, 5), ratings: undefined });
-    expect(a).toEqual(b);
+  it("stays rating-blind: only the gender-balanced format is told ratings", () => {
+    const people = roster(5, 5).map((gender, i) => ({ gender, rating: 2.5 + i * 0.3 }));
+    expect(scheduleInputs("regular", people)).toEqual({ genders: roster(5, 5) });
+    expect(scheduleInputs("gender", people)).toEqual({ genders: roster(5, 5), ratings: people.map((p) => p.rating) });
+
+    // And it matters: told the ratings, the same seed draws a different night.
+    const draw = (format: "regular" | "gender") =>
+      planPerfectSchedule(10, 2, 10, { random: mulberry(7), ...scheduleInputs(format, people) });
+    expect(draw("regular")).toEqual(planPerfectSchedule(10, 2, 10, { random: mulberry(7), genders: roster(5, 5) }));
+    expect(draw("gender")).not.toEqual(draw("regular"));
   });
 });
 
