@@ -46,6 +46,17 @@ version at 2.4. Declined: a rating correction for uneven men/women games.
   second tap; the exact draw could be created for a different number of players
   than the organizer was shown; two labels promised more than was true.
 - No migration. Docs: PORT §3.10, 4.1, 4.9, 5, 6, 7, 10, 12; PORT-v2.4; PROJECT.
+- Released to production 2026-12-24 as f238a1f. Before it: 573 unit tests and all
+  38 dev-database tests; typecheck, lint and build; the same steps GitHub runs,
+  on a fresh clone without keys; the changed screens in a browser at phone
+  width, with the refusals, a draw, a score and a sign-in on a local production
+  build. After it: pages answer, links that lead off the site are dropped.
+- Production data, at the owner's request: one session's 14 unplayed games and
+  their 7 rounds deleted (its organizer had replaced that draw by hand). A
+  row-by-row comparison with the backup shows no other change; ratings are
+  identical. Audited as session.discard_unplayed.
+- Rollback: tag backup/v2.4-before-fixes restores the previous code; no schema
+  change to undo.
 
 ## Review of games, accounts, ratings and repo - Claude, 2026-12-24
 
