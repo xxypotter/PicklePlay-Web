@@ -54,6 +54,12 @@ without an exact design and on some shorter nights.
   back. All fixed above.
 - No migration, no production data touched. Docs: PORT 4.1, 4.4, 4.6, 4.9 and the
   rebuild section of 5; PORT-v2.4; PROJECT.
+- Released to production 2026-12-26 as c606862; the tag backup/v2.4-before-formats
+  is the version before it. Before it: 674 unit tests and all 41 dev-database
+  tests; typecheck, lint and build; the changed screens in a browser at phone
+  width in English and Simplified Chinese, with a rebuild after a player left.
+  After it: pages answer, the notes show the new text, and GitHub's own run
+  passed.
 
 ## Review fixes, still v2.4 - Claude, 2026-12-24
 
