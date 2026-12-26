@@ -16,6 +16,7 @@ import { loadCopySource } from "./copy-source";
 import { closeStaleSessions } from "./auto-close";
 import { getAllRounds } from "./queries";
 import { planPerfectSchedule } from "@/lib/matchmaking/schedule";
+import { createAllRounds } from "@/lib/matchmaking/service";
 
 let actor: Actor;
 class Redirected extends Error { constructor(public url: string) { super(url); } }
@@ -273,128 +274,139 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, cl
     expect(await createSessionAction({}, fd)).toEqual({ error: t("err.inviteUnknown") });
   }, 60000);
 
-  it("v2.3: a coed regular round robin never puts two men against two women and still partners everyone once", async () => {
-    actor = { id: organizer, role: "admin" };
-    const roster = ids.slice(2, 10);
-    const genderOf = new Map(roster.map((id, i) => [id, i < 4 ? "male" : "female"] as const));
-    try {
-      for (const [id, gender] of genderOf) await db().update(players).set({ gender }).where(eq(players.id, id));
-      // The column defaults to balanced; this test is about the plain round robin.
-      const id = await newSession({ format: "regular" }, roster);
-      await generateAllRoundsAction(id, 7);
-      await generateRoundAction(id);
-      const games = await db().select().from(matches).where(eq(matches.sessionId, id));
-      const robin = await db().select().from(rounds).where(eq(rounds.sessionId, id));
-      expect(robin).toHaveLength(8);
-      const team = (a: string, b: string) => (genderOf.get(a) === genderOf.get(b) ? genderOf.get(a) : "mixed");
-      const indexOf = new Map(robin.map((r) => [r.id, r.index]));
-      const violations = games
-        .filter((g) => {
-          const [ta, tb] = [team(g.a1, g.a2), team(g.b1, g.b2)];
-          return ta !== "mixed" && tb !== "mixed" && ta !== tb;
-        })
-        .map((g) => `round ${indexOf.get(g.roundId!)}: ${team(g.a1, g.a2)} v ${team(g.b1, g.b2)}`);
-      expect(violations).toEqual([]);
-      // The first seven rounds are the whole-session draw: all 28 partnerships once.
-      const firstSeven = new Set(robin.filter((r) => r.index <= 7).map((r) => r.id));
-      const pairs = games.filter((g) => firstSeven.has(g.roundId!)).flatMap((g) => [[g.a1, g.a2], [g.b1, g.b2]].map((p) => [...p].sort().join("|")));
-      expect(new Set(pairs).size).toBe(28);
-      expect(pairs).toHaveLength(28);
-    } finally {
-      await db().update(players).set({ gender: "unspecified" }).where(inArray(players.id, roster));
+  /** Every game of a session, with its round's number, and how often each pair partnered and met. */
+  const drawnIn = async (id: string) => {
+    const robin = await db().select().from(rounds).where(eq(rounds.sessionId, id));
+    const indexOf = new Map(robin.map((r) => [r.id, r.index]));
+    const games = (await db().select().from(matches).where(eq(matches.sessionId, id)))
+      .map((g) => ({ ...g, round: indexOf.get(g.roundId!)! }))
+      .sort((a, b) => a.round - b.round);
+    const partnered = new Map<string, number>();
+    const met = new Map<string, number>();
+    const count = (counts: Map<string, number>, a: string, b: string) => {
+      const pair = [a, b].sort().join("|");
+      counts.set(pair, (counts.get(pair) ?? 0) + 1);
+    };
+    for (const g of games) {
+      count(partnered, g.a1, g.a2);
+      count(partnered, g.b1, g.b2);
+      for (const a of [g.a1, g.a2]) for (const b of [g.b1, g.b2]) count(met, a, b);
     }
+    return { games, indexes: robin.map((r) => r.index).sort((a, b) => a - b), partnered, met };
+  };
+
+  it("regular round robin: partner everyone once, and a late arrival is drawn in without a repeat", async () => {
+    actor = { id: organizer, role: "admin" };
+    const late = ids[10];
+    const id = await newSession({ format: "regular", maxPlayers: 9 }, ids.slice(2, 10));
+    await generateAllRoundsAction(id, 7);
+    const whole = await drawnIn(id);
+    expect(whole.indexes).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(whole.partnered.size).toBe(28);
+    expect([...whole.partnered.values()].every((n) => n === 1)).toBe(true);
+
+    // Two rounds in, a ninth player turns up and the organizer rebuilds the rest.
+    const played = whole.games.filter((g) => g.round <= 2);
+    for (const g of played) expect(await score(g.id, 11, 7)).toEqual({});
+    await db().insert(signups).values({ sessionId: id, playerId: late, state: "in", createdAt: new Date() });
+    await rebuildMatchupsAction(id, 6);
+
+    const rebuilt = await drawnIn(id);
+    expect(rebuilt.indexes).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(rebuilt.games.filter((g) => g.round <= 2).map((g) => g.id).sort()).toEqual(played.map((g) => g.id).sort());
+    expect(rebuilt.games).toHaveLength(16);
+    expect([...rebuilt.partnered.values()].every((n) => n === 1)).toBe(true);
+    expect(rebuilt.games.filter((g) => [g.a1, g.a2, g.b1, g.b2].includes(late))).toHaveLength(6);
+
+    await generateRoundAction(id);
+    expect((await drawnIn(id)).indexes).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
   }, 60000);
 
-  it("v2.4: 'partner once, face twice' is the exact design on a one-gender night and the regular round robin on a mixed one", async () => {
+  it("partner once, face twice: the same exact draw whoever is playing, and a rebuild keeps to it", async () => {
     actor = { id: organizer, role: "admin" };
     const roster = ids.slice(2, 10);
-    const pairKey = (a: string, b: string) => [a, b].sort().join("|");
+    const expectExact = async (id: string) => {
+      const { games, partnered, met } = await drawnIn(id);
+      expect(games).toHaveLength(14);
+      expect(partnered.size).toBe(28);
+      expect([...partnered.values()].every((n) => n === 1)).toBe(true);
+      expect(met.size).toBe(28);
+      expect([...met.values()].every((n) => n === 2)).toBe(true);
+    };
     try {
-      // Eight men: every pair partners once and faces each other twice.
-      await db().update(players).set({ gender: "male" }).where(inArray(players.id, roster));
-      const menNight = await newSession({ format: "opponent" }, roster);
-      await generateAllRoundsAction(menNight, 7);
-      const g1 = await db().select().from(matches).where(eq(matches.sessionId, menNight));
-      expect(g1).toHaveLength(14);
-      const partners = new Map<string, number>();
-      const opponents = new Map<string, number>();
-      for (const g of g1) {
-        for (const [x, y] of [[g.a1, g.a2], [g.b1, g.b2]]) partners.set(pairKey(x, y), (partners.get(pairKey(x, y)) ?? 0) + 1);
-        for (const a of [g.a1, g.a2]) for (const b of [g.b1, g.b2]) opponents.set(pairKey(a, b), (opponents.get(pairKey(a, b)) ?? 0) + 1);
+      for (const men of [8, 4]) {
+        for (const [i, id] of roster.entries()) {
+          await db().update(players).set({ gender: i < men ? "male" : "female" }).where(eq(players.id, id));
+        }
+        const id = await newSession({ format: "opponent" }, roster);
+        await generateAllRoundsAction(id, 7);
+        await expectExact(id);
+
+        if (men === 4) {
+          for (const g of (await drawnIn(id)).games.filter((x) => x.round <= 5)) await score(g.id, 11, 7);
+          await rebuildMatchupsAction(id, 2);
+          await expectExact(id);
+          expect((await drawnIn(id)).indexes).toEqual([1, 2, 3, 4, 5, 6, 7]);
+        }
       }
-      expect(partners.size).toBe(28);
-      expect([...partners.values()].every((c) => c === 1)).toBe(true);
-      expect(opponents.size).toBe(28);
-      expect([...opponents.values()].every((c) => c === 2)).toBe(true);
-
-      // Four men and four women: the coed rule wins, as in the regular round robin.
-      const genderOf = new Map(roster.map((id, i) => [id, i < 4 ? "male" : "female"] as const));
-      for (const [id, gender] of genderOf) await db().update(players).set({ gender }).where(eq(players.id, id));
-      const mixedNight = await newSession({ format: "opponent" }, roster);
-      await generateAllRoundsAction(mixedNight, 7);
-      const g2 = await db().select().from(matches).where(eq(matches.sessionId, mixedNight));
-      const team = (a: string, b: string) => (genderOf.get(a) === genderOf.get(b) ? genderOf.get(a) : "mixed");
-      const menVsWomen = g2.filter((g) => {
-        const [ta, tb] = [team(g.a1, g.a2), team(g.b1, g.b2)];
-        return ta !== "mixed" && tb !== "mixed" && ta !== tb;
-      });
-      expect(menVsWomen).toHaveLength(0);
-      const p2 = g2.flatMap((g) => [pairKey(g.a1, g.a2), pairKey(g.b1, g.b2)]);
-      expect(new Set(p2).size).toBe(28);
-      expect(p2).toHaveLength(28);
-
-      // The organizer may still ask for the exact design, with the fewest such
-      // games it allows: 2 of 14.
-      const exactly = async () => {
-        const games = await db().select().from(matches).where(eq(matches.sessionId, mixedNight));
-        const met = new Map<string, number>();
-        for (const g of games) for (const a of [g.a1, g.a2]) for (const b of [g.b1, g.b2]) met.set(pairKey(a, b), (met.get(pairKey(a, b)) ?? 0) + 1);
-        const clashes = games.filter((g) => {
-          const [ta, tb] = [team(g.a1, g.a2), team(g.b1, g.b2)];
-          return ta !== "mixed" && tb !== "mixed" && ta !== tb;
-        }).length;
-        return { games: games.length, clashes, everyoneTwice: met.size === 28 && [...met.values()].every((c) => c === 2) };
-      };
-      await rebuildMatchupsAction(mixedNight, 7, true);
-      expect(await exactly()).toEqual({ games: 14, clashes: 2, everyoneTwice: true });
-      await rebuildMatchupsAction(mixedNight, 7);
-      expect((await exactly()).clashes).toBe(0);
-      await rebuildMatchupsAction(mixedNight, 7, true);
-
-      // Once a game has a score the whole night can't be redrawn: refused.
-      const [scored] = await db().select().from(matches).where(eq(matches.sessionId, mixedNight)).limit(1);
-      expect(await score(scored.id, 11, 7)).toEqual({});
-      await expect(rebuildMatchupsAction(mixedNight, 7, true)).rejects.toThrow(t("err.exactGone"));
-      expect(await score(scored.id, 0, 0)).toEqual({});
-
-      // Nine rounds is what nine players were shown. One has left since, so the
-      // eight here would get a different draw: refused, and nothing is deleted.
-      await expect(rebuildMatchupsAction(mixedNight, 9, true)).rejects.toThrow(t("err.exactGone"));
-      expect(await exactly()).toEqual({ games: 14, clashes: 2, everyoneTwice: true });
-
-      // Seven players have no such design: refused, and the old draw survives.
-      const gone = and(eq(signups.sessionId, mixedNight), eq(signups.playerId, roster[7]));
-      await db().update(signups).set({ attended: false }).where(gone);
-      await expect(rebuildMatchupsAction(mixedNight, 7, true)).rejects.toThrow(t("err.exactGone"));
-      expect(await exactly()).toEqual({ games: 14, clashes: 2, everyoneTwice: true });
-      const fresh = await newSession({ format: "opponent" }, roster.slice(0, 7));
-      await expect(generateAllRoundsAction(fresh, 7, true)).rejects.toThrow(t("err.exactGone"));
-      expect(await db().select().from(rounds).where(eq(rounds.sessionId, fresh))).toHaveLength(0);
     } finally {
       await db().update(players).set({ gender: "unspecified" }).where(inArray(players.id, roster));
     }
   }, 90000);
 
-  it("tells the planner ratings on a gender-balanced night only, never on a regular one", async () => {
+  it("partner once, face twice: one leaves, one arrives, and still nobody meets a third time", async () => {
+    actor = { id: organizer, role: "admin" };
+    const roster = ids.slice(2, 10);
+    const [leaver, arrival] = [roster[0], ids[10]];
+    const id = await newSession({ format: "opponent", maxPlayers: 9 }, roster);
+    await generateAllRoundsAction(id, 7);
+    for (const g of (await drawnIn(id)).games.filter((x) => x.round <= 2)) expect(await score(g.id, 11, 7)).toEqual({});
+    await db().update(signups).set({ attended: false }).where(and(eq(signups.sessionId, id), eq(signups.playerId, leaver)));
+    await db().insert(signups).values({ sessionId: id, playerId: arrival, state: "in", createdAt: new Date() });
+    await rebuildMatchupsAction(id, 5);
+
+    const { games, indexes, partnered, met } = await drawnIn(id);
+    expect(indexes).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(Math.max(...partnered.values())).toBe(1);
+    expect(Math.max(...met.values())).toBe(2);
+    const roundsOf = (p: string) =>
+      games.filter((g) => [g.a1, g.a2, g.b1, g.b2].includes(p)).map((g) => g.round).sort((a, b) => a - b);
+    expect(roundsOf(leaver)).toEqual([1, 2]);
+    expect(roundsOf(arrival)).toEqual([3, 4, 5, 6, 7]);
+  }, 60000);
+
+  it.each(["regular", "balanced"] as const)("a refused rebuild leaves a %s night as it was", async (format) => {
+    actor = { id: organizer, role: "admin" };
+    const roster = ids.slice(2, 10);
+    const id = await newSession({ format }, roster);
+    await generateAllRoundsAction(id, 3);
+    const drawn = (await drawnIn(id)).games;
+    const unchanged = async () =>
+      expect((await drawnIn(id)).games.map((g) => g.id).sort()).toEqual(drawn.map((g) => g.id).sort());
+    expect(await score(drawn.find((g) => g.round === 2)!.id, 11, 7)).toEqual({});
+
+    // That score came in after the rebuild had counted its round as unplayed.
+    const every = await db().select({ id: rounds.id }).from(rounds).where(eq(rounds.sessionId, id));
+    await expect(createAllRounds(id, 3, every.map((r) => r.id))).rejects.toThrow(t("err.rebuildScored"));
+    await unchanged();
+
+    // Too few people left to draw for.
+    await db().update(signups).set({ attended: false })
+      .where(and(eq(signups.sessionId, id), inArray(signups.playerId, roster.slice(3))));
+    await expect(rebuildMatchupsAction(id, 3)).rejects.toThrow(t("err.needFourPresent"));
+    await unchanged();
+  }, 60000);
+
+  it("tells the planner genders and ratings on a gender-balanced night, and never asks it about a regular one", async () => {
     actor = { id: organizer, role: "admin" };
     const told = vi.mocked(planPerfectSchedule);
-    for (const [format, hasRatings] of [["regular", false], ["gender", true]] as const) {
-      told.mockClear();
-      await generateAllRoundsAction(await newSession({ format }, ids.slice(2, 10)), 7);
-      expect(told).toHaveBeenCalledTimes(1);
-      expect(told.mock.calls[0][3]!.genders).toHaveLength(8);
-      expect(told.mock.calls[0][3]!.ratings !== undefined).toBe(hasRatings);
-    }
+    told.mockClear();
+    await generateAllRoundsAction(await newSession({ format: "regular" }, ids.slice(2, 10)), 7);
+    expect(told).not.toHaveBeenCalled();
+    await generateAllRoundsAction(await newSession({ format: "gender" }, ids.slice(2, 10)), 7);
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(told.mock.calls[0][3]!.genders).toHaveLength(8);
+    expect(told.mock.calls[0][3]!.ratings).toHaveLength(8);
   }, 30000);
 
   it("numbers the rounds there are, and discards the last one, after one in the middle is removed", async () => {

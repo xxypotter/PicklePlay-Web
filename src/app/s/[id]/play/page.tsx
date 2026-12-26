@@ -7,9 +7,9 @@ import { canOrganizeSession, canVoidMatch } from "@/lib/auth/policy";
 import { getCurrentPlayer } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { players, sessions, signups } from "@/lib/db/schema";
+import { historyOf } from "@/lib/matchmaking/generator";
+import { roundsLeft } from "@/lib/matchmaking/plan";
 import { getAttending } from "@/lib/matchmaking/service";
-import { mixedRoster } from "@/lib/matchmaking/gender";
-import { exactOnMixed } from "@/lib/matchmaking/plan";
 import { sortByUsername } from "@/lib/players/sort";
 import { getT } from "@/lib/i18n/server";
 import { getAllRounds, getSessionStandings } from "@/lib/sessions/queries";
@@ -113,11 +113,6 @@ export default async function PlayPage({
   const here = from ? `/s/${id}/play?from=${encodeURIComponent(backTo)}` : `/s/${id}/play`;
 
   const attendingCount = attending.length;
-  // Two or more men and two or more women here: "partner once, face twice"
-  // draws like the regular round robin (v2.4) unless the organizer asks for
-  // the exact design, which only a night with nothing played yet can still be.
-  const genders = attending.map((p) => p.gender ?? "unspecified");
-  const mixed = mixedRoster(genders);
   // A voided match isn't waiting for a score; it has been taken out.
   const unscored = allRounds
     .flatMap((r) => r.matches)
@@ -127,14 +122,28 @@ export default async function PlayPage({
    * A round is settled once anything has happened in it. Rebuilding keeps those
    * and replaces the rest, so this is what the organizer is told will survive.
    */
-  const playedRounds = allRounds.filter((r) =>
-    r.matches.some((m) => m.completed || m.voided),
-  ).length;
+  const settledRounds = allRounds.filter((r) => r.matches.some((m) => m.completed || m.voided));
+  const playedRounds = settledRounds.length;
+  const unplayedRounds = allRounds.filter((r) => !settledRounds.includes(r));
+  const drawnFor = new Set(
+    unplayedRounds.flatMap((r) => r.matches.flatMap((m) => [...m.teamA, ...m.teamB].map((p) => p.id))),
+  ).size;
 
-  const exactMixed =
-    session.format === "opponent" && session.status === "live" && mixed && playedRounds === 0
-      ? exactOnMixed(genders, session.courtCount)
-      : null;
+  // How many more rounds the format can keep its promise for, on top of these.
+  const roundsLeftAfter = (kept: typeof allRounds) => {
+    const ids = attending.map((p) => p.id);
+    const games = kept.map((r) =>
+      r.matches
+        .filter((m) => !m.voided)
+        .map(({ teamA: [a1, a2], teamB: [b1, b2] }): [string, string, string, string] => [
+          a1.id,
+          a2.id,
+          b1.id,
+          b2.id,
+        ]),
+    );
+    return roundsLeft(session.format, ids, session.courtCount, historyOf(games, ids));
+  };
 
   // Back to setup deletes the draw, but only while no game has a result.
   const drawnMatches = allRounds.flatMap((r) => r.matches);
@@ -356,9 +365,8 @@ export default async function PlayPage({
               courtCount={session.courtNames.length}
               roundsSoFar={allRounds.length}
               format={session.format}
+              limit={roundsLeftAfter(allRounds)}
               pairs={teamCount}
-              mixed={mixed}
-              exactMixed={exactMixed}
             />
 
             {/*
@@ -372,10 +380,11 @@ export default async function PlayPage({
                 attendingCount={attendingCount}
                 courtCount={session.courtNames.length}
                 playedRounds={playedRounds}
+                unplayedRounds={unplayedRounds.length}
+                sameSize={drawnFor === attendingCount}
                 format={session.format}
+                limit={roundsLeftAfter(settledRounds)}
                 pairs={teamCount}
-                mixed={mixed}
-                exactMixed={exactMixed}
               />
             ) : null}
 

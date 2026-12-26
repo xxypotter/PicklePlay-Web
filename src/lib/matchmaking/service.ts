@@ -5,26 +5,28 @@
  * cached, for the same reason ratings are (§5.6): if an admin voids a match or
  * edits a round, the next round is generated from what actually happened.
  */
-import { and, asc, desc, eq, ne } from "drizzle-orm";
-import { getDb } from "@/lib/db";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { getDb, type schema } from "@/lib/db";
 import { matches, players, playerStats, rounds, sessions, signups } from "@/lib/db/schema";
+import { inTransaction, lockSession, type Transaction } from "@/lib/db/transaction";
 import { RATING } from "@/lib/rating/constants";
 import { getT } from "@/lib/i18n/server";
 import { Refusal } from "@/lib/refusal";
 import {
-  applyRound,
-  emptyHistory,
   generateRound,
+  historyOf,
   type Format,
+  type Games,
   type GenPlayer,
   type Round,
   type SessionHistory,
 } from "./generator";
 import { fixedRound } from "./fixed";
-import { countViolations, mixedRoster, type Gender } from "./gender";
-import { planOpponentBalanced } from "./opponent";
-import { exactOnMixed } from "./plan";
-import { planFixedPartnerRounds, planPerfectSchedule, scheduleInputs } from "./schedule";
+import { countViolations } from "./gender";
+import { planOpponent } from "./opponent";
+import { planRegular } from "./regular";
+import { planFixedPartnerRounds, planPerfectSchedule } from "./schedule";
 
 const GENERATOR_FORMATS: Format[] = [
   "regular",
@@ -36,16 +38,32 @@ const GENERATOR_FORMATS: Format[] = [
   "manual",
 ];
 
-/**
- * "king" was never implemented; fall back to balanced rather than lying.
- * The opponent balanced round robin plans whole sessions itself; a round added
- * on top of one is drawn like a regular round robin's, which reads the same
- * partner and opponent history.
- */
+/** "king" was never implemented; fall back to balanced rather than lying. */
 export function toGeneratorFormat(format: string): Format {
-  if (format === "opponent") return "regular";
   return GENERATOR_FORMATS.includes(format as Format) ? (format as Format) : "balanced";
 }
+
+/**
+ * The formats that promise something about the whole night: partner everyone
+ * once (regular), and face nobody more than twice as well ("partner once, face
+ * twice", contributed by Alec, v2.4). A round drawn on its own can spend what a
+ * later one needs, so these draw however many rounds are wanted together, on
+ * top of whatever has been played: a new night, a rebuild and one more round.
+ */
+type NightPlanner = (
+  players: GenPlayer[],
+  courtCount: number,
+  rounds: number,
+  history: SessionHistory,
+  random?: () => number,
+  /** On a rebuild, the rounds about to be replaced. */
+  unplayed?: Games[],
+) => Round[];
+
+const NIGHT_PLANNERS: Partial<Record<string, NightPlanner>> = {
+  regular: planRegular,
+  opponent: planOpponent,
+};
 
 export interface AttendingPlayer extends GenPlayer {
   username: string;
@@ -86,15 +104,11 @@ export async function getAttending(sessionId: string): Promise<AttendingPlayer[]
   }));
 }
 
-/**
- * Replay this session's completed and scheduled matches into the history the
- * generator needs: who has partnered whom, who has faced whom, how many games
- * each player has had, and how often each has sat out.
- */
-export async function buildSessionHistory(sessionId: string): Promise<SessionHistory> {
+/** Every round of a session in order, as its completed and scheduled games. */
+async function drawnRounds(sessionId: string): Promise<Array<{ id: string; games: Games }>> {
   const db = getDb();
 
-  const [roundRows, matchRows, attending] = await Promise.all([
+  const [roundRows, matchRows] = await Promise.all([
     db
       .select({ id: rounds.id, index: rounds.index })
       .from(rounds)
@@ -110,58 +124,40 @@ export async function buildSessionHistory(sessionId: string): Promise<SessionHis
       })
       .from(matches)
       .where(and(eq(matches.sessionId, sessionId), ne(matches.status, "void"))),
-    getAttending(sessionId),
   ]);
 
-  const present = new Set(attending.map((p) => p.id));
-  let history = emptyHistory();
-
-  for (const round of roundRows) {
-    const inRound = matchRows.filter((m) => m.roundId === round.id);
-    if (inRound.length === 0) continue;
-
-    const played = new Set<string>();
-    const courts = inRound.map((m, i) => {
-      for (const id of [m.a1, m.a2, m.b1, m.b2]) played.add(id);
-      return {
-        courtNo: i + 1,
-        teamA: [m.a1, m.a2] as [string, string],
-        teamB: [m.b1, m.b2] as [string, string],
-      };
-    });
-
-    const sittingOut = [...present].filter((id) => !played.has(id));
-    history = applyRound(history, { courts, sittingOut });
-  }
-
-  return history;
+  return roundRows.map(({ id }) => ({
+    id,
+    games: matchRows
+      .filter((m) => m.roundId === id)
+      .map((m) => [m.a1, m.a2, m.b1, m.b2] as Games[number]),
+  }));
 }
 
 /**
- * Build a whole session at once.
+ * The history the generator needs, from this session's completed and scheduled
+ * matches: who has partnered whom, who has faced whom, how many games each
+ * player has had, and how often each has sat out.
+ */
+export async function buildSessionHistory(sessionId: string): Promise<SessionHistory> {
+  const [drawn, attending] = await Promise.all([drawnRounds(sessionId), getAttending(sessionId)]);
+  return historyOf(drawn.map((r) => r.games), attending.map((p) => p.id));
+}
+
+/**
+ * Draw `roundCount` rounds: a whole night, or on a rebuild the rest of one, in
+ * place of the `unplayed` rounds.
  *
- * A regular round robin promises that you partner everyone once, and that is a
- * property of the *schedule*, not of any single round — generating round by
- * round means round 4 can spend a partnership round 8 needed. So when we are
- * laying out a fresh session we solve for all of it together, and only fall
- * back to the round-at-a-time generator when no perfect draw exists (odd player
- * counts, more rounds than there are partnerships) or the search misses.
- *
- * `gender` is the same problem with one extra constraint, so it shares this
- * path. Anything else keeps the old one: for balanced or social play the whole
- * point is the per-round cost function, not partnership coverage.
- *
- * `exact` is the organizer's choice on a mixed "partner once, face twice"
- * night: draw the exact design, whose length they were shown and send back as
- * `roundCount`. If the players have changed and that is no longer the design,
- * or rounds already exist, it refuses; quietly drawing something else is not
- * what they chose.
+ * The night planners above and fixed partners solve them together. `gender`
+ * does too, from a clean slate only, and draws a round at a time when its rule
+ * and a complete rotation conflict. For balanced or social play a round at a
+ * time is the whole idea: the point is each round's cost, not coverage.
  */
 export async function createAllRounds(
   sessionId: string,
   roundCount: number,
-  { exact = false }: { exact?: boolean } = {},
-): Promise<{ rounds: number; perfect: boolean; genderViolations: number }> {
+  unplayed: string[] = [],
+): Promise<void> {
   const t = await getT();
   const db = getDb();
 
@@ -176,14 +172,25 @@ export async function createAllRounds(
   if (session.format === "mlp") throw new Refusal(t("mlp.error.setup"));
   if (session.format === "swiss") throw new Refusal(t("swiss.error.managed"));
 
-  const existing = await db
-    .select({ index: rounds.index })
-    .from(rounds)
-    .where(eq(rounds.sessionId, sessionId))
-    .limit(1);
-
   const attending = await getAttending(sessionId);
   if (attending.length < 4) throw new Refusal(t("err.needFourPresent"));
+
+  const planNight = NIGHT_PLANNERS[session.format];
+  if (planNight) {
+    const drawn = await drawnRounds(sessionId);
+    const [kept, replaced] = [false, true].map((gone) =>
+      drawn.filter((r) => unplayed.includes(r.id) === gone).map((r) => r.games),
+    );
+    const history = historyOf(kept, attending.map((p) => p.id));
+    const planned = planNight(attending, session.courtCount, roundCount, history, undefined, replaced);
+    // Working that out can take a few seconds, so nothing is thrown away until
+    // it's done, and then the old rounds and the new ones change places at once.
+    await inTransaction(async (tx) => {
+      await discardUnplayed(tx, sessionId, unplayed, t("err.rebuildScored"));
+      await insertRounds(sessionId, planned.map(asMatches), await nextRoundIndex(sessionId, tx), tx);
+    });
+    return;
+  }
 
   const format = toGeneratorFormat(session.format);
 
@@ -199,56 +206,49 @@ export async function createAllRounds(
   // empty — "7 rounds" of nothing.
   if (format === "fixed" && pairsFrom(attending).length < 2) throw new Refusal(t("err.needTwoPairs"));
 
-  if (format === "fixed" && existing.length === 0) {
+  if (unplayed.length > 0) {
+    await inTransaction((tx) => discardUnplayed(tx, sessionId, unplayed, t("err.rebuildScored")));
+  }
+  const nextIndex = await nextRoundIndex(sessionId);
+
+  if (format === "fixed" && nextIndex === 1) {
     const pairs = pairsFrom(attending);
-    if (pairs.length >= 2) {
-      const rows = planFixedPartnerRounds(pairs.length, session.courtCount, roundCount);
-      if (rows) {
-        await insertRounds(
-          sessionId,
-          rows.map((round) =>
-            round.map(([a, b]) => [
-              pairs[a][0].id,
-              pairs[a][1].id,
-              pairs[b][0].id,
-              pairs[b][1].id,
-            ] as [string, string, string, string]),
-          ),
-        );
-        return { rounds: rows.length, perfect: true, genderViolations: 0 };
-      }
+    const rows = planFixedPartnerRounds(pairs.length, session.courtCount, roundCount);
+    if (rows) {
+      await insertRounds(
+        sessionId,
+        rows.map((round) =>
+          round.map(([a, b]) => [
+            pairs[a][0].id,
+            pairs[a][1].id,
+            pairs[b][0].id,
+            pairs[b][1].id,
+          ] as [string, string, string, string]),
+        ),
+      );
+      return;
     }
   }
 
   /*
-   * "Partner once, face twice" (format `opponent`, contributed by Alec,
-   * v2.4) solves the whole session in one go: partner everyone once and face
-   * everyone twice where the player count and round count allow it, the most
-   * even draw it can find where they don't. Rating-blind.
-   *
-   * On a roster where two men could face two women, facing everyone twice
-   * forces some of those games (at least 2 of 14 with four men and four
-   * women). Coed nights keep the v2.3 rule, so by default a mixed night falls
-   * through and draws exactly like the regular round robin (toGeneratorFormat
-   * maps this format to "regular"). The organizer can ask for the exact design
-   * instead, seated so those games are as few as they can be. Only from a clean
-   * slate, for the same reason as below; later rounds come from the generator.
+   * Gender-balanced: partner everyone once, never two men against two women,
+   * and even teams where neither is at stake. Only from a clean slate: bolting
+   * a solved schedule onto rounds that already exist would ignore the
+   * partnerships those rounds already spent.
    */
-  const seatGenders = attending.map((p) => p.gender ?? "unspecified");
-  const mixed = mixedRoster(seatGenders);
-  const design = exact ? exactDrawFor(session, seatGenders, roundCount) : null;
-  if (exact && (!design || existing.length > 0)) throw new Refusal(t("err.exactGone"));
-  if (session.format === "opponent" && existing.length === 0 && (!mixed || design)) {
-    const planned = planOpponentBalanced(
-      attending.length,
-      session.courtCount,
-      roundCount,
-      design ? { genders: seatGenders } : {},
-    );
-    if (planned && planned.rounds.length > 0) {
+  if (format === "gender" && nextIndex === 1) {
+    const genders = attending.map((p) => p.gender ?? "unspecified");
+    const plan = planPerfectSchedule(attending.length, session.courtCount, roundCount, {
+      genders,
+      ratings: attending.map((p) => p.rating),
+    });
+    // Two women in a complete rotation must partner once, and then can only
+    // face two men. This format gives up that partnership rather than the rule,
+    // and drawing round by round holds the rule hard.
+    if (plan && countViolations(plan, genders) === 0) {
       await insertRounds(
         sessionId,
-        planned.rounds.map((round) =>
+        plan.map((round) =>
           round.map(([a1, a2, b1, b2]) => [
             attending[a1].id,
             attending[a2].id,
@@ -257,84 +257,11 @@ export async function createAllRounds(
           ] as [string, string, string, string]),
         ),
       );
-      return {
-        rounds: planned.rounds.length,
-        perfect: planned.exact,
-        genderViolations: countViolations(planned.rounds, seatGenders),
-      };
+      return;
     }
   }
 
-  /*
-   * Both round robins want the same whole-session draw, and since v2.3 both
-   * hand the planner a gender per seat. That changes only which grouping of a
-   * round's teams it settles on — the partnership decomposition, and so the
-   * promise that you partner everyone once, is identical. Coed nights run as
-   * the regular round robin had put two men against two women in 10 of 11
-   * mixed sessions, and the men won 28 of 32 such games on a 0.18 rating edge.
-   *
-   * Only from a clean slate: bolting a solved schedule onto rounds that already
-   * exist would ignore the partnerships those rounds already spent.
-   */
-  const inputs = format === "regular" || format === "gender" ? scheduleInputs(format, attending) : null;
-  const plan =
-    inputs && existing.length === 0
-      ? planPerfectSchedule(attending.length, session.courtCount, roundCount, inputs)
-      : null;
-
-  /*
-   * Where the rule and a complete rotation genuinely conflict — two women in a
-   * full round robin must partner once, and then can only face two men — the
-   * two formats choose differently. Gender-balanced gives up that partnership
-   * and draws round by round with the rule hard. The regular round robin keeps
-   * its promise and accepts that one game: the planner has already ranked every
-   * draw by violations first, so what remains is the arithmetic minimum.
-   */
-  if (!plan || (format === "gender" && countViolations(plan, seatGenders) > 0)) {
-    for (let i = 0; i < roundCount; i++) await createNextRound(sessionId);
-    return { rounds: roundCount, perfect: false, genderViolations: 0 };
-  }
-
-  await insertRounds(
-    sessionId,
-    plan.map((round) =>
-      round.map(([a1, a2, b1, b2]) => [
-        attending[a1].id,
-        attending[a2].id,
-        attending[b1].id,
-        attending[b2].id,
-      ] as [string, string, string, string]),
-    ),
-  );
-
-  return {
-    rounds: plan.length,
-    perfect: true,
-    genderViolations: countViolations(plan, seatGenders),
-  };
-}
-
-/**
- * The exact draw, if it is still the one the organizer was shown. A design's
- * length goes up with the number of players, so a length that no longer fits
- * means somebody joined or left since, and the number of games they were
- * quoted is not the number they would get.
- */
-const exactDrawFor = (session: { format: string; courtCount: number }, genders: Gender[], rounds: number) => {
-  const design = session.format === "opponent" ? exactOnMixed(genders, session.courtCount) : null;
-  return design?.rounds === rounds ? design : null;
-};
-
-/** Whether createAllRounds would accept `exact` right now. Asked before a rebuild deletes the old draw. */
-export async function canDrawExact(sessionId: string, roundCount: number): Promise<boolean> {
-  const [session] = await getDb()
-    .select({ courtCount: sessions.courtCount, format: sessions.format })
-    .from(sessions)
-    .where(eq(sessions.id, sessionId))
-    .limit(1);
-  if (!session) return false;
-  const attending = await getAttending(sessionId);
-  return exactDrawFor(session, attending.map((p) => p.gender ?? "unspecified"), roundCount) !== null;
+  for (let i = 0; i < roundCount; i++) await createNextRound(sessionId);
 }
 
 /**
@@ -355,16 +282,59 @@ function pairsFrom(attending: AttendingPlayer[]): Array<[AttendingPlayer, Attend
   return pairs;
 }
 
+/** What the ordinary client and a transaction have in common. */
+type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
+
+/**
+ * Take rounds nobody has played off the schedule. Refused if one of them has
+ * been scored since the organizer looked: a result is never thrown away.
+ */
+async function discardUnplayed(
+  tx: Transaction,
+  sessionId: string,
+  roundIds: string[],
+  scored: string,
+): Promise<void> {
+  await lockSession(tx, sessionId);
+  if (roundIds.length === 0) return;
+  const settled = await tx
+    .select({ id: matches.id })
+    .from(matches)
+    .where(and(inArray(matches.roundId, roundIds), ne(matches.status, "scheduled")))
+    .limit(1);
+  if (settled.length > 0) throw new Refusal(scored);
+
+  // Matches first: `matches.round_id` is ON DELETE SET NULL, so dropping the
+  // round alone would leave its matches orphaned and still countable.
+  await tx.delete(matches).where(inArray(matches.roundId, roundIds));
+  await tx.delete(rounds).where(inArray(rounds.id, roundIds));
+}
+
+/** Where the next round goes: after the last one there is. */
+async function nextRoundIndex(sessionId: string, db: Db = getDb()): Promise<number> {
+  const last = await db
+    .select({ index: rounds.index })
+    .from(rounds)
+    .where(eq(rounds.sessionId, sessionId))
+    .orderBy(desc(rounds.index))
+    .limit(1);
+  return (last[0]?.index ?? 0) + 1;
+}
+
+const asMatches = (round: Round): Games =>
+  round.courts.map(({ teamA, teamB }) => [...teamA, ...teamB]);
+
 /** Persist a planned schedule as rounds of scheduled matches. */
 async function insertRounds(
   sessionId: string,
-  plan: Array<Array<[string, string, string, string]>>,
+  plan: Games[],
+  firstIndex = 1,
+  db: Db = getDb(),
 ): Promise<void> {
-  const db = getDb();
   for (const [i, round] of plan.entries()) {
     const inserted = await db
       .insert(rounds)
-      .values({ sessionId, index: i + 1, state: "active" })
+      .values({ sessionId, index: firstIndex + i, state: "active" })
       .returning({ id: rounds.id });
 
     await db.insert(matches).values(
@@ -383,10 +353,7 @@ async function insertRounds(
 }
 
 /** Generate the next round and persist it as scheduled matches. */
-export async function createNextRound(sessionId: string): Promise<{
-  round: Round;
-  roundIndex: number;
-}> {
+export async function createNextRound(sessionId: string): Promise<void> {
   const t = await getT();
   const db = getDb();
 
@@ -407,45 +374,19 @@ export async function createNextRound(sessionId: string): Promise<{
   }
 
   const history = await buildSessionHistory(sessionId);
-  const round = session.format === "fixed" ? fixedRound(attending, session.courtCount, history) : generateRound(attending, session.courtCount, history, {
-    format: toGeneratorFormat(session.format),
-  });
+  const planNight = NIGHT_PLANNERS[session.format];
+  const round = planNight
+    ? planNight(attending, session.courtCount, 1, history)[0]
+    : session.format === "fixed"
+      ? fixedRound(attending, session.courtCount, history)
+      : generateRound(attending, session.courtCount, history, {
+          format: toGeneratorFormat(session.format),
+        });
   // A round with no courts is not a round. Fixed partners gets here with fewer
   // than two pairs; nothing else can, but an empty row is never worth storing.
   if (round.courts.length === 0) {
     throw new Refusal(t(session.format === "fixed" ? "err.needTwoPairs" : "err.needFourPresent"));
   }
 
-  const last = await db
-    .select({ index: rounds.index })
-    .from(rounds)
-    .where(eq(rounds.sessionId, sessionId))
-    .orderBy(desc(rounds.index))
-    .limit(1);
-
-  const roundIndex = (last[0]?.index ?? 0) + 1;
-
-  const inserted = await db
-    .insert(rounds)
-    .values({ sessionId, index: roundIndex, state: "active" })
-    .returning({ id: rounds.id });
-
-  const roundId = inserted[0].id;
-
-  if (round.courts.length > 0) {
-    await db.insert(matches).values(
-      round.courts.map((c) => ({
-        sessionId,
-        roundId,
-        courtNo: c.courtNo,
-        a1: c.teamA[0],
-        a2: c.teamA[1],
-        b1: c.teamB[0],
-        b2: c.teamB[1],
-        status: "scheduled" as const,
-      })),
-    );
-  }
-
-  return { round, roundIndex };
+  await insertRounds(sessionId, [asMatches(round)], await nextRoundIndex(sessionId));
 }

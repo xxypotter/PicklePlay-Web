@@ -6,9 +6,9 @@ import {
   planCasualRounds,
   planOpponentRounds,
   planRegularRounds,
+  rebuildLength,
   seatsFor,
   splitsEvenly,
-  type ExactOnMixed,
 } from "@/lib/matchmaking/plan";
 import {
   addPlayerAction,
@@ -33,46 +33,28 @@ import {
 } from "@/lib/sessions/play-actions";
 
 /**
- * A mixed night of "partner once, face twice" has two honest draws, and the
- * organizer picks: keep two men off two women (the default, drawn like the
- * regular round robin), or the exact design, with the price said up front.
+ * Shown when more rounds are asked for than the format can keep its promise for.
+ * A `limit` of 0 says so without naming a number.
  */
-function MixedChoice({
-  exact,
-  onChange,
-  info,
+function PastLimit({
+  format,
+  rounds,
+  limit,
+  centered = false,
 }: {
-  exact: boolean;
-  onChange: (exact: boolean) => void;
-  info: ExactOnMixed;
+  format: string;
+  rounds: number;
+  limit: number | null;
+  /** To match the hint above it. */
+  centered?: boolean;
 }) {
   const t = useT();
+  if (limit === null || !(rounds > limit)) return null;
+  const kind = format === "opponent" ? "opponent" : "regular";
   return (
-    <div className="mb-4">
-      <p className="label">{t("play.mixed.label")}</p>
-      <div className="grid grid-cols-2 gap-2">
-        {[false, true].map((value) => (
-          <button
-            key={String(value)}
-            type="button"
-            aria-pressed={exact === value}
-            onClick={() => onChange(value)}
-            className={`rounded-xl border px-3 py-2.5 text-sm font-medium ${
-              exact === value
-                ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]"
-                : "border-[var(--border)] bg-[var(--surface)]"
-            }`}
-          >
-            {t(value ? "play.mixed.exact" : "play.mixed.coed")}
-          </button>
-        ))}
-      </div>
-      <p className="hint">
-        {exact
-          ? t("play.mixed.exactHint", { clashes: info.clashes, games: info.games })
-          : t("play.mixed.coedHint")}
-      </p>
-    </div>
+    <p className={`hint text-[var(--accent)] ${centered ? "text-center" : ""}`}>
+      {limit > 0 ? t(`play.limit.${kind}`, { max: limit }) : t(`play.limit.${kind}Now`)}
+    </p>
   );
 }
 
@@ -82,27 +64,22 @@ export function GenerateRoundButton({
   courtCount,
   roundsSoFar,
   format,
+  limit,
   pairs = Infinity,
-  mixed = false,
-  exactMixed = null,
 }: {
   sessionId: string;
   attendingCount: number;
   courtCount: number;
   roundsSoFar: number;
   format: string;
+  /** Rounds the format can keep its promise for, on top of what is scheduled. */
+  limit: number | null;
   /** Fixed partners: complete pairs among the players here. Two are needed. */
   pairs?: number;
-  /** Two or more men and two or more women here (matchmaking/gender mixedRoster). */
-  mixed?: boolean;
-  /** On such a night, what the exact draw would cost; null when there isn't one. */
-  exactMixed?: ExactOnMixed | null;
 }) {
   const t = useT();
   const { run, pending, error } = useServerAction();
   const [armed, setArmed] = useState(false);
-  const [wantsExact, setWantsExact] = useState(false);
-  const exact = wantsExact && exactMixed !== null;
   const tooFew = attendingCount < 4;
   // Fixed partners plays pairs: four unpaired people are not two teams.
   const needPairs = format === "fixed" && pairs < 2;
@@ -110,27 +87,24 @@ export function GenerateRoundButton({
   // A round robin has an exact right length; other formats get a rule of
   // thumb. Either way the organizer can override it.
   const seats = seatsFor(attendingCount, courtCount);
-  // On a mixed night "partner once, face twice" draws like the regular round
-  // robin (see createAllRounds) unless the organizer picks the exact design,
-  // so suggest and describe whichever it will be.
-  const opponentMixed = format === "opponent" && mixed && !exact;
   const plan =
-    format === "regular" || opponentMixed
+    format === "regular"
       ? planRegularRounds(attendingCount, courtCount)
       : format === "opponent"
         ? planOpponentRounds(attendingCount, courtCount)
         : null;
-  // The full opponent-balanced design: everyone plays n − 1 games, even when
-  // the courts leave the last round short, so the usual even-split arithmetic
-  // (which assumes every round full) doesn't apply.
+  // Everyone partnering once and facing each other twice: n − 1 games each,
+  // even when the courts leave the last round short, so the usual even-split
+  // arithmetic (which assumes every round full) doesn't apply.
   const whist = plan !== null && "exact" in plan && plan.exact;
   const suggested = plan?.rounds ?? planCasualRounds(attendingCount, courtCount);
 
   // Text, not a number: coercing every keystroke made the box impossible to
-  // clear and retype.
-  const [roundsText, setRoundsText] = useState(String(suggested));
-  // The exact design has one length, so there is nothing to type.
-  const rounds = exact ? exactMixed.rounds : Number.parseInt(roundsText, 10);
+  // clear and retype. Until somebody types, it follows the suggestion, which
+  // changes with who is here.
+  const [typed, setTyped] = useState<string | null>(null);
+  const roundsText = typed ?? String(suggested);
+  const rounds = Number.parseInt(roundsText, 10);
   const roundsValid = Number.isInteger(rounds) && rounds >= 1 && rounds <= 20;
 
   const gamesEach = seats > 0 && roundsValid ? (rounds * seats) / attendingCount : null;
@@ -150,9 +124,6 @@ export function GenerateRoundButton({
   if (roundsSoFar === 0) {
     return (
       <div className="mt-4">
-        {exactMixed ? (
-          <MixedChoice exact={exact} onChange={setWantsExact} info={exactMixed} />
-        ) : null}
         <label className="label" htmlFor="roundCount">
           {t("play.howManyRounds")}
         </label>
@@ -162,15 +133,14 @@ export function GenerateRoundButton({
             type="text"
             inputMode="numeric"
             autoComplete="off"
-            value={exact ? String(rounds) : roundsText}
-            disabled={exact}
-            onChange={(e) => setRoundsText(e.target.value.replace(/\D/g, "").slice(0, 2))}
-            className="field w-24 disabled:opacity-60"
+            value={roundsText}
+            onChange={(e) => setTyped(e.target.value.replace(/\D/g, "").slice(0, 2))}
+            className="field w-24"
           />
           <button
             type="button"
             disabled={pending || !roundsValid || needPairs}
-            onClick={() => run(() => generateAllRoundsAction(sessionId, rounds, exact))}
+            onClick={() => run(() => generateAllRoundsAction(sessionId, rounds), () => setTyped(null))}
             className="btn-primary flex-1 disabled:opacity-40"
           >
             {pending ? t("play.building") : t("play.createAll")}
@@ -205,13 +175,17 @@ export function GenerateRoundButton({
               {byesEach > 0
                 ? t("play.rounds.evenBye", { games: gamesEach!, byes: byesEach })
                 : t("play.rounds.even", { games: gamesEach! })}
-              {plan && rounds === plan.rounds && plan.fullCoverage
-                ? t("play.rounds.full")
-                : t("play.rounds.more")}
+              {limit !== null && rounds > limit
+                ? t("play.rounds.stop")
+                : limit !== null && format === "opponent"
+                  ? t("play.rounds.twice")
+                  : plan && rounds === plan.rounds && plan.fullCoverage
+                    ? t("play.rounds.full")
+                    : t("play.rounds.more")}
             </>
           )}
         </p>
-        {opponentMixed && !exactMixed ? <p className="hint">{t("play.rounds.opponentMixed")}</p> : null}
+        <PastLimit format={format} rounds={rounds} limit={limit} />
       </div>
     );
   }
@@ -259,6 +233,8 @@ export function GenerateRoundButton({
           <p className="hint text-center">
             {t("play.addRoundHint", { count: roundsSoFar })}
           </p>
+          {/* "Partner once, face twice" is only ever sure of a whole night. */}
+          <PastLimit format={format} rounds={1} limit={format === "opponent" ? 0 : limit} centered />
           <button
             type="button"
             onClick={() => setArmed(false)}
@@ -288,41 +264,48 @@ export function RebuildMatchupsButton({
   attendingCount,
   courtCount,
   playedRounds,
+  unplayedRounds,
+  sameSize,
   format,
+  limit,
   pairs = Infinity,
-  mixed = false,
-  exactMixed = null,
 }: {
   sessionId: string;
   attendingCount: number;
   courtCount: number;
   /** Rounds with a score or a void in them. These are never touched. */
   playedRounds: number;
+  /** The rest, which a rebuild replaces. */
+  unplayedRounds: number;
+  /** As many people are here as those were drawn for. */
+  sameSize: boolean;
   format: string;
+  /** Rounds the format can keep its promise for, on top of the played ones. */
+  limit: number | null;
   pairs?: number;
-  /** Two or more men and two or more women here; see GenerateRoundButton. */
-  mixed?: boolean;
-  /** As there. Null once a round has been played: only a whole night can be exact. */
-  exactMixed?: ExactOnMixed | null;
 }) {
   const t = useT();
   const { run, pending, error } = useServerAction();
   const [armed, setArmed] = useState(false);
-  const [wantsExact, setWantsExact] = useState(false);
-  const exact = wantsExact && exactMixed !== null;
   const needPairs = format === "fixed" && pairs < 2;
 
   const plan =
-    format === "regular" || format === "gender" || (format === "opponent" && mixed)
+    format === "regular" || format === "gender"
       ? planRegularRounds(attendingCount, courtCount)
       : format === "opponent"
         ? planOpponentRounds(attendingCount, courtCount)
         : null;
-  const suggested = plan?.rounds ?? planCasualRounds(attendingCount, courtCount);
+  const wholeNight = plan?.rounds ?? planCasualRounds(attendingCount, courtCount);
+  const suggested = rebuildLength(wholeNight, playedRounds, unplayedRounds, limit);
 
-  const [roundsText, setRoundsText] = useState(String(suggested));
-  const rounds = exact ? exactMixed.rounds : Number.parseInt(roundsText, 10);
+  const [typed, setTyped] = useState<string | null>(null);
+  const roundsText = typed ?? String(suggested);
+  const rounds = Number.parseInt(roundsText, 10);
   const roundsValid = Number.isInteger(rounds) && rounds >= 1 && rounds <= 20;
+  // Mid-night, "partner once, face twice" is only sure of the rounds it already
+  // has, with any newcomer in the seat of whoever left (planOpponent).
+  const sure =
+    format !== "opponent" || playedRounds === 0 || (sameSize && rounds === unplayedRounds);
 
   if (attendingCount < 4) return null;
 
@@ -330,9 +313,6 @@ export function RebuildMatchupsButton({
     <div className="mt-3 border-t border-[var(--border)] pt-3">
       {armed ? (
         <div className="mb-2">
-          {exactMixed ? (
-            <MixedChoice exact={exact} onChange={setWantsExact} info={exactMixed} />
-          ) : null}
           <label className="label" htmlFor="rebuildCount">
             {t("play.howManyRounds")}
           </label>
@@ -341,10 +321,9 @@ export function RebuildMatchupsButton({
             type="text"
             inputMode="numeric"
             autoComplete="off"
-            value={exact ? String(rounds) : roundsText}
-            disabled={exact}
-            onChange={(e) => setRoundsText(e.target.value.replace(/\D/g, "").slice(0, 2))}
-            className="field w-24 disabled:opacity-60"
+            value={roundsText}
+            onChange={(e) => setTyped(e.target.value.replace(/\D/g, "").slice(0, 2))}
+            className="field w-24"
           />
         </div>
       ) : null}
@@ -357,7 +336,10 @@ export function RebuildMatchupsButton({
             setArmed(true);
             return;
           }
-          run(() => rebuildMatchupsAction(sessionId, rounds, exact), () => setArmed(false));
+          run(() => rebuildMatchupsAction(sessionId, rounds), () => {
+            setArmed(false);
+            setTyped(null);
+          });
         }}
         className={`w-full rounded-xl px-4 py-3 text-sm font-semibold disabled:opacity-50 ${
           armed ? "bg-[var(--accent)] text-white" : "border border-[var(--border)]"
@@ -375,6 +357,7 @@ export function RebuildMatchupsButton({
               ? t.plural("play.rebuildKeeping", playedRounds, { count: playedRounds })
               : t("play.rebuildAll")}
           </p>
+          <PastLimit format={format} rounds={rounds} limit={sure ? limit : 0} centered />
           <button
             type="button"
             onClick={() => setArmed(false)}

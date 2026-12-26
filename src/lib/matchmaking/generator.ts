@@ -18,7 +18,10 @@ import { matchViolates, type Gender } from "./gender";
 export interface GenPlayer {
   id: string;
   rating: number;
-  /** The two round robins read this (regular since v2.3); absent means unspecified. */
+  /**
+   * Absent means unspecified. Gender balanced has a rule about it. "Partner once,
+   * face twice" only uses it to choose between seatings that are equally good.
+   */
   gender?: Gender;
 }
 
@@ -65,19 +68,17 @@ export type Format =
  * Every format is the same search with different weights, rather than separate
  * code paths that could disagree about sit-outs or court structure.
  *
- * `regular` — partner with everyone once. The huge partner penalty makes an
- *   unused partnership beat almost anything else, so pairings spread out
- *   naturally. It's greedy, not a perfect combinatorial design: with awkward
- *   player counts a repeat can appear before literally every pair has happened.
- *   Since v2.3 it also never puts two men against two women when adding a
- *   round; a violation-free seating always exists, so the cost is at most a
- *   repeated partnership on a lopsided roster, which this path allows anyway.
+ * `regular` — partner with everyone once, and nothing else: no opponent, rating
+ *   or gender term, so whatever the partner term leaves open stays as shuffled.
+ *   ./regular.ts solves whole nights and only comes here for a round that can't
+ *   be filled without repeating a partner.
  * `balanced` — even teams by rating; the everyday default.
  * `fixed` — a *negative* partner weight makes repeating a partner desirable,
  *   which expresses fixed-partner play through the same machinery.
- * `gender` — regular's weights with one rule on top: never two men against two
- *   women. Priced at 1000 so it beats twenty repeated partnerships, which is
- *   what "top priority" has to mean for a search that trades things off.
+ * `gender` — rotate partners, then opponents, with one rule on top: never two
+ *   men against two women. Priced at 1000 so it beats twenty repeated
+ *   partnerships, which is what "top priority" has to mean for a search that
+ *   trades things off.
  *   Balance sits third, below partner rotation: at 20 a repeated partnership
  *   still outranks a quarter-point of rating gap, so the format keeps its
  *   promise to rotate partners and merely stops picking the lopsided courts
@@ -86,7 +87,7 @@ export type Format =
  *   on paper but miserable to play.
  */
 export const WEIGHTS: Record<Exclude<Format, "manual" | "custom">, Weights> = {
-  regular: { balance: 0, partner: 50, opponent: 3, spread: 0, gender: 1000 },
+  regular: { balance: 0, partner: 50, opponent: 0, spread: 0, gender: 0 },
   gender: { balance: 20, partner: 50, opponent: 3, spread: 0, gender: 1000 },
   /*
    * Balance has to be worth far more than variety, or it quietly loses.
@@ -128,7 +129,7 @@ export interface GenerateOptions {
 
 // ---------------------------------------------------------------------------
 
-function shuffle<T>(items: T[], random: () => number): T[] {
+export function shuffle<T>(items: T[], random: () => number): T[] {
   const out = [...items];
   for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
@@ -275,7 +276,7 @@ export function generateRound(
         ? [...seated].sort((a, b) => b.rating - a.rating)
         : shuffle(seated, random);
     // Any MM-v-FF court can be made mixed without changing who plays/rests.
-    if (format === "gender" || format === "regular") for (let i=0;i<order.length;i+=4) {
+    if (format === "gender") for (let i=0;i<order.length;i+=4) {
       const g=(j:number)=>order[i+j].gender ?? "unspecified";
       if (matchViolates(g(0),g(1),g(2),g(3))) [order[i+1],order[i+2]]=[order[i+2],order[i+1]];
     }
@@ -340,4 +341,27 @@ export function applyRound(history: SessionHistory, round: Round): SessionHistor
   }
 
   return next;
+}
+
+/** One round as its games, each a1 a2 b1 b2: how the database keeps it. */
+export type Games = Array<[string, string, string, string]>;
+
+/**
+ * What a night's rounds add up to for the people here now. Someone here who
+ * wasn't on court sat that round out, including anyone who hadn't arrived yet.
+ */
+export function historyOf(rounds: Games[], present: string[]): SessionHistory {
+  return rounds
+    .filter((games) => games.length > 0)
+    .reduce((history, games) => {
+      const playing = new Set(games.flat());
+      return applyRound(history, {
+        courts: games.map(([a1, a2, b1, b2], i) => ({
+          courtNo: i + 1,
+          teamA: [a1, a2],
+          teamB: [b1, b2],
+        })),
+        sittingOut: present.filter((id) => !playing.has(id)),
+      });
+    }, emptyHistory());
 }

@@ -3,10 +3,20 @@ import {
   applyRound,
   emptyHistory,
   generateRound,
+  historyOf,
   pairKey,
+  type Games,
   type GenPlayer,
 } from "./generator";
-import { planCasualRounds, planRegularRounds, splitsEvenly } from "./plan";
+import { designLength } from "./opponent";
+import {
+  planCasualRounds,
+  planRegularRounds,
+  rebuildLength,
+  roundsLeft,
+  seatsFor,
+  splitsEvenly,
+} from "./plan";
 
 /** Deterministic PRNG so these assertions are exact, not flaky. */
 function mulberry32(seed: number) {
@@ -153,5 +163,72 @@ describe("planCasualRounds", () => {
   it("keeps the old rule of thumb for non-round-robin formats", () => {
     expect(planCasualRounds(9, 2)).toBe(7);
     expect(planCasualRounds(8, 2)).toBe(6);
+  });
+});
+
+describe("roundsLeft", () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `p${i}`);
+  // Eight players' first three rounds: p0 partners p1, p2 and p3 in turn, and so on.
+  const three: Games[] = [
+    [["p0", "p1", "p2", "p3"], ["p4", "p5", "p6", "p7"]],
+    [["p0", "p2", "p4", "p6"], ["p1", "p3", "p5", "p7"]],
+    [["p0", "p3", "p5", "p6"], ["p1", "p2", "p4", "p7"]],
+  ];
+
+  it("on a new night: until the partnerships run out, or the design does", () => {
+    for (let n = 4; n <= 24; n++) {
+      for (let courts = 1; courts <= Math.floor(n / 4); courts++) {
+        const seats = seatsFor(n, courts);
+        expect(roundsLeft("regular", ids(n), courts)).toBe(Math.floor((n * (n - 1)) / seats));
+        expect(roundsLeft("opponent", ids(n), courts)).toBe(designLength(n, courts));
+      }
+    }
+  });
+
+  it("counts what has been played", () => {
+    // 28 partnerships less 12, four a round.
+    expect(roundsLeft("regular", ids(8), 2, historyOf(three, ids(8)))).toBe(4);
+    expect(roundsLeft("opponent", ids(8), 2, historyOf(three, ids(8)))).toBe(4);
+  });
+
+  it("knows a late arrival can only partner one person a round", () => {
+    // 16 partnerships left among the eight. Five rounds need 20, and the ninth
+    // player is in at most five of those. Six would need 24.
+    expect(roundsLeft("regular", ids(9), 2, historyOf(three, ids(9)))).toBe(5);
+    expect(roundsLeft("opponent", ids(9), 2, historyOf(three, ids(9)))).toBe(5);
+  });
+
+  it("is nothing once everyone has partnered, whoever walks in", () => {
+    // Seven rounds of eight: partners by the round-robin circle, opponents as they fall.
+    const circle = Array.from({ length: 7 }, (_, r): Games => {
+      const at = (i: number) => `p${1 + ((r + i) % 7)}`;
+      return [["p0", at(0), at(1), at(6)], [at(2), at(5), at(3), at(4)]];
+    });
+    expect(Object.keys(historyOf(circle, ids(8)).partnerCounts)).toHaveLength(28);
+    expect(roundsLeft("regular", ids(8), 2, historyOf(circle, ids(8)))).toBe(0);
+    expect(roundsLeft("regular", ids(9), 2, historyOf(circle, ids(9)))).toBe(0);
+  });
+
+  it("has nothing to say about formats that promise neither, or without a full court", () => {
+    for (const format of ["gender", "balanced", "fixed", "custom"]) expect(roundsLeft(format, ids(8), 2)).toBeNull();
+    expect(roundsLeft("regular", ids(3), 1)).toBeNull();
+  });
+});
+
+describe("rebuildLength", () => {
+  it("is a whole night before anything is played", () => {
+    expect(rebuildLength(9, 0, 7, 9)).toBe(9);
+  });
+  it("then as many rounds as it replaces, so the night still ends on time", () => {
+    expect(rebuildLength(9, 3, 4, 5)).toBe(4);
+    expect(rebuildLength(8, 2, 4, null)).toBe(4);
+  });
+  it("or fewer, when the format can't keep its promise that long", () => {
+    expect(rebuildLength(7, 3, 6, 4)).toBe(4);
+    expect(rebuildLength(7, 7, 1, 0)).toBe(1);
+  });
+  it("and what is left of a whole night when every round has been played", () => {
+    expect(rebuildLength(9, 7, 0, 2)).toBe(2);
+    expect(rebuildLength(7, 7, 0, 0)).toBe(1);
   });
 });

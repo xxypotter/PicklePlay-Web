@@ -1,23 +1,40 @@
 /**
- * Opponent balanced round robin.
+ * Partner once, face twice (contributed by Alec as the "opponent balanced
+ * round robin").
  *
- * The goal: every pair of players partners exactly once and faces each other
- * exactly twice. That design is a *whist tournament*. Counting shows when it
- * can exist: n players have C(n,2) pairs, every game spends two partnerships,
- * so C(n,2) must be even, which is n ≡ 0 or 1 (mod 4). Each game also creates
- * four opponent meetings, 4 · C(n,2)/2 = 2 · C(n,2), so "twice each" is exactly
- * what the game count allows. For every such n from 4 to 24 a design exists,
- * and the small tables below build one.
+ * Nobody partners the same person twice or faces the same person more than
+ * twice, whoever is playing. The ideal is every pair of players partnering
+ * exactly once and facing each other exactly twice. That design is a *whist
+ * tournament*. Counting shows when it can exist: n players have C(n,2) pairs,
+ * every game spends two partnerships, so C(n,2) must be even, which is n ≡ 0 or
+ * 1 (mod 4). Each game also creates four opponent meetings, 4 · C(n,2)/2 =
+ * 2 · C(n,2), so "twice each" is exactly what the game count allows. For every
+ * such n from 4 to 24 a design exists, and the small tables below build one.
  *
- * When the design can't be had (6, 7, 10, 11 players, a round count other
- * than the full length, or a full length past the session cap) the planner
- * still searches for the most even schedule: games split evenly first, then no
- * partner twice where the arithmetic allows it, then opponent counts as close
- * to each other as possible.
+ * The counts in between (6, 7, 10, 11, …) can't have everyone meet exactly
+ * twice, but a table of their own keeps both limits. A night a round or two
+ * short of the design is cut from it. For any other round count the planner
+ * searches for the most even schedule: games split evenly first, then no partner
+ * twice, then opponent counts as close to each other as possible. That search
+ * can miss, and then the night is cut from the design too. So a new night keeps
+ * both limits at every length up to the design's.
  *
- * Pure, seeded and index-based, like ./schedule.ts.
+ * A night already under way is harder, because what has been played can't be
+ * moved. `planOpponent` says what happens then.
+ *
+ * Seeded and index-based, like ./schedule.ts. `planOpponent` at the end is the
+ * one the app calls, with players in and rounds out.
  */
 import { matchViolates, type Gender } from "./gender";
+import {
+  applyRound,
+  emptyHistory,
+  pairKey,
+  type Games,
+  type GenPlayer,
+  type Round,
+  type SessionHistory,
+} from "./generator";
 import type { PlannedMatch, PlannedRound } from "./schedule";
 
 const INF = -1;
@@ -68,6 +85,28 @@ const BASES: Record<number, { group: "cyclic" | "z3z3"; q: number; games: number
   },
 };
 
+/**
+ * The same idea for the counts with no whist tournament: n rounds, each the one
+ * below shifted by one more, with as many full courts as n players fill.
+ *
+ * The teams in a starting round all sit a different distance apart (mod n, and
+ * never exactly half way round), so no partnership ever comes back, and no
+ * distance is opposed more than twice, so neither does a third meeting. Every
+ * distance is opposed at least once, so everybody meets. Found by random search and checked by opponent.test.ts.
+ */
+const NEAR_BASES: Record<number, number[][]> = {
+  6: [[0, 1, 2, 4]],
+  7: [[0, 1, 2, 4]],
+  10: [[0, 1, 3, 5], [2, 8, 6, 9]],
+  11: [[0, 1, 2, 4], [3, 7, 6, 9]],
+  14: [[0, 1, 2, 6], [3, 12, 7, 9], [4, 10, 8, 11]],
+  15: [[0, 1, 2, 4], [3, 6, 9, 13], [5, 11, 7, 12]],
+  18: [[0, 1, 2, 8], [3, 6, 7, 15], [5, 10, 13, 17], [9, 16, 12, 14]],
+  19: [[0, 1, 2, 4], [3, 7, 14, 17], [5, 16, 10, 15], [6, 12, 8, 18]],
+  22: [[0, 1, 2, 6], [3, 12, 9, 16], [4, 14, 7, 15], [5, 8, 13, 18], [11, 17, 19, 21]],
+  23: [[0, 1, 2, 4], [3, 13, 10, 17], [6, 14, 12, 21], [8, 11, 16, 22], [9, 20, 15, 19]],
+};
+
 /** Can every pair partner once and oppose twice with this many players? */
 export function whistPossible(playerCount: number): boolean {
   return playerCount >= 4 && (playerCount % 4 === 0 || playerCount % 4 === 1);
@@ -94,6 +133,22 @@ export function whistRounds(playerCount: number): PlannedRound[] | null {
     rounds.push(base.games.map((g) => g.map((x) => shift(x, t)) as PlannedMatch));
   }
   return rounds;
+}
+
+/** The longest night that keeps both limits: the whist design, or the nearest thing to it. */
+export function designRounds(playerCount: number): PlannedRound[] | null {
+  const near = NEAR_BASES[playerCount];
+  if (!near) return whistRounds(playerCount);
+  return Array.from({ length: playerCount }, (_, t) =>
+    near.map((g) => g.map((x) => (x + t) % playerCount) as PlannedMatch),
+  );
+}
+
+/** Rounds the whole design takes on these courts: the longest night sure to keep both limits. */
+export function designLength(playerCount: number, courtCount: number): number | null {
+  const design = designRounds(playerCount);
+  const courts = courtsUsed(playerCount, courtCount);
+  return design && courts > 0 ? Math.ceil(design.flat().length / courts) : null;
 }
 
 /** Games in the full design: half of C(n,2). */
@@ -146,16 +201,13 @@ const COED_RESTARTS = 80;
  *
  * The design fixes who partners and who faces whom by seat, so seating is the
  * only freedom left, and it decides how many games put two men against two
- * women: with eight of each, anywhere from 6 to 11 of the 60. This finds a
- * seating with the fewest, by swapping a man and a woman for as long as it helps, from
- * many starting points.
- *
- * Deterministic on purpose. The play screen quotes the count before the
- * organizer taps, and the draw that follows has to match it.
+ * women: with eight of each, anywhere from 6 to 11 of the 60. Fewer is better
+ * and costs the format nothing, so this finds a seating with the fewest, by
+ * swapping a man and a woman for as long as it helps, from many starting points.
  */
 export function coedSeats(genders: readonly Gender[]): { seats: Gender[]; clashes: number } | null {
   const n = genders.length;
-  const games = whistRounds(n)?.flat();
+  const games = designRounds(n)?.flat();
   if (!games) return null;
 
   const gamesOf: PlannedMatch[][] = Array.from({ length: n }, () => []);
@@ -190,22 +242,24 @@ export function coedSeats(genders: readonly Gender[]): { seats: Gender[]; clashe
 }
 
 /**
- * Re-cut the design's rounds into rounds of at most `courts` games.
+ * Re-cut the design's rounds into rounds of at most `courts` games, and make a
+ * night of `length` of them.
  *
  * A design round holds m games; the courts take c at a time. Any lcm(m, c)/m
  * design rounds hold a whole number of court rounds' worth of games, so they
  * are cut as a block: a small exact search splits the block's games into
  * rounds of c games where nobody plays twice. A leftover design round at the
- * end is cut on its own, which leaves at most one short round. Every game
- * appears exactly once, which is all the partner and opponent counts depend
- * on; restarts only shuffle the blocks to spread rests better.
+ * end is cut on its own, which leaves at most one short round. No game appears
+ * twice, which is all the partner and opponent limits depend on; restarts and
+ * `arrange` only share games and spread rests better.
  */
 function packRounds(
   design: PlannedRound[],
   playerCount: number,
   courts: number,
+  length: number,
   random: () => number,
-  restarts = 60,
+  restarts = 20,
 ): PlannedRound[] | null {
   const m = design[0].length;
   const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
@@ -219,7 +273,8 @@ function packRounds(
     let remaining = shuffled(design, random);
     const out: PlannedRound[] = [];
     let ok = true;
-    while (remaining.length > 0 && ok) {
+    // A shorter night needs its own rounds and a few spare to choose from.
+    while (remaining.length > 0 && out.length < length + m && ok) {
       // Not every choice of design rounds splits cleanly, so try a few
       // different companions for the first one before giving up.
       let cut: PlannedRound[] | null = null;
@@ -235,10 +290,14 @@ function packRounds(
         remaining = remaining.filter((r) => !taken.includes(r));
       }
     }
-    if (!ok || out.length !== target) continue;
-    const score = backToBackRests(out, playerCount);
+    if (!ok || (length === target && out.length !== target)) continue;
+    // A short round only ever closes the full design.
+    const full = out.filter((r) => r.length === courts);
+    const night = arrange(full, Math.min(length, full.length), playerCount);
+    if (night.length < length) night.push(...out.filter((r) => r.length < courts));
+    const score = unevenness(night, playerCount);
     if (score < bestScore) {
-      best = out;
+      best = night;
       bestScore = score;
       if (score === 0) break;
     }
@@ -289,6 +348,38 @@ function splitBlock(
   return fill([], new Set(), 0, pool.length) ? rounds : null;
 }
 
+/** Choose `length` of these rounds and their order, swapping while that evens the night out. */
+function arrange(rounds: PlannedRound[], length: number, playerCount: number): PlannedRound[] {
+  const order = [...rounds];
+  let score = unevenness(order.slice(0, length), playerCount);
+  for (let better = true; better && score > 0; ) {
+    better = false;
+    for (let i = 0; i < length; i++) {
+      for (let j = i + 1; j < order.length; j++) {
+        [order[i], order[j]] = [order[j], order[i]];
+        const swapped = unevenness(order.slice(0, length), playerCount);
+        if (swapped < score) {
+          score = swapped;
+          better = true;
+        } else {
+          [order[i], order[j]] = [order[j], order[i]];
+        }
+      }
+    }
+  }
+  return order.slice(0, length);
+}
+
+/** Zero when games are shared as evenly as they can be and nobody rests twice running. */
+function unevenness(rounds: PlannedRound[], playerCount: number): number {
+  const games = new Array<number>(playerCount).fill(0);
+  let slots = 0;
+  for (const round of rounds) for (const g of round) for (const p of g) { games[p]++; slots++; }
+  const square = (x: number) => x * x;
+  const uneven = games.reduce((sum, x) => sum + square(x), 0) - evenly(slots, playerCount, square);
+  return 1_000 * uneven + backToBackRests(rounds, playerCount);
+}
+
 /** How often someone sits two rounds in a row. */
 function backToBackRests(rounds: PlannedRound[], playerCount: number): number {
   let count = 0;
@@ -303,14 +394,23 @@ function backToBackRests(rounds: PlannedRound[], playerCount: number): number {
   return count;
 }
 
+/** What has already happened tonight, by player index. */
+export interface PlayedSoFar {
+  games: (player: number) => number;
+  partnered: (a: number, b: number) => number;
+  faced: (a: number, b: number) => number;
+}
+
 export interface OpponentPlanOptions {
   random?: () => number;
   /**
-   * Gender per player, for a mixed night whose organizer chose the exact
-   * design. Seats are then handed out by coedSeats, so two men face two women
-   * as rarely as the design allows. Ignored when the design doesn't apply.
+   * Gender per player. A draw from the design hands its seats out by coedSeats,
+   * so two men face two women as rarely as that design allows. It never costs
+   * either limit, and a searched draw ignores it.
    */
   genders?: readonly Gender[];
+  /** For rounds added to a night already under way: its games count too. */
+  played?: PlayedSoFar;
   /** Annealing steps per restart for the fallback search. */
   steps?: number;
   restarts?: number;
@@ -323,12 +423,20 @@ export interface OpponentPlan {
 }
 
 /**
- * Plan an opponent balanced round robin.
+ * How far short of the design a night is still cut from it. Hardly anyone goes
+ * without a meeting that way (about one pair), and the rounds left out are there
+ * for the organizer who adds one after all. Any shorter, and a search shares the
+ * meetings out much better.
+ */
+const NEARLY_WHOLE = 2;
+
+/**
+ * Plan a partner once, face twice night.
  *
- * Exact whenever the player count allows a design and the round count is the
- * design's full length on these courts. Otherwise the most even schedule the
- * search finds for the round count asked. Null only for an impossible shape:
- * fewer than four players, no courts, or no rounds.
+ * At the design's full length on these courts, or nearly, the design: exact
+ * where a whist tournament exists. Otherwise the most even schedule the search
+ * finds, unless that breaks a limit the design would have kept. Null only for an
+ * impossible shape: fewer than four players, no courts, or no rounds.
  */
 export function planOpponentBalanced(
   playerCount: number,
@@ -340,31 +448,55 @@ export function planOpponentBalanced(
   const courts = courtsUsed(playerCount, courtCount);
   if (courts === 0 || rounds < 1) return null;
 
-  if (whistRoundCount(playerCount, courtCount) === rounds) {
-    const design = whistRounds(playerCount)!;
-    // Random seat labels and round order, so two nights with the same count
-    // don't produce the same draw. On a mixed night the labels stay random
-    // within each gender: coedSeats says which seats are whose.
-    const order = shuffled([...Array(playerCount).keys()], random);
-    const coed = options.genders ? coedSeats(options.genders) : null;
-    const label = coed
-      ? coed.seats.map((gender) => {
-          const next = order.findIndex((p) => options.genders![p] === gender);
-          return order.splice(next, 1)[0];
-        })
-      : order;
-    const relabelled = shuffled(design, random).map((round) =>
-      round.map((g) => g.map((p) => label[p]) as PlannedMatch),
-    );
-    const perRound = relabelled[0].length;
-    const packed =
-      courts >= perRound
-        ? relabelled
-        : packRounds(relabelled, playerCount, courts, random);
-    if (packed) return { rounds: packed, exact: true };
+  if (options.played) return { rounds: anneal(playerCount, courts, rounds, options), exact: false };
+
+  const design = designRounds(playerCount);
+  const longest = designLength(playerCount, courtCount) ?? 0;
+  const cut = () => cutFromDesign(design!, playerCount, courts, rounds, options.genders, random);
+  if (rounds <= longest && rounds >= longest - NEARLY_WHOLE) {
+    const night = cut();
+    if (night) return { rounds: night, exact: rounds === longest && whistPossible(playerCount) };
   }
 
-  return { rounds: anneal(playerCount, courts, rounds, options), exact: false };
+  const searched = anneal(playerCount, courts, rounds, options);
+  const missed = rounds < longest && !keepsLimits(searched, playerCount);
+  return { rounds: (missed ? cut() : null) ?? searched, exact: false };
+}
+
+/** Nobody partners anyone twice, and nobody faces anyone more than twice. */
+export function keepsLimits(schedule: PlannedRound[], playerCount: number): boolean {
+  const { partner, opponent } = pairCounts(schedule, playerCount);
+  return partner.every((c) => c <= 1) && opponent.every((c) => c <= 2);
+}
+
+/**
+ * A night of `length` rounds out of the design. Leaving games out only ever
+ * lowers a count, so any part of it keeps both limits.
+ *
+ * Seats and round order are random, so two nights with the same count don't
+ * produce the same draw. On a mixed night the seats stay random within each
+ * gender: coedSeats says which are whose.
+ */
+function cutFromDesign(
+  design: PlannedRound[],
+  playerCount: number,
+  courts: number,
+  length: number,
+  genders: readonly Gender[] | undefined,
+  random: () => number,
+): PlannedRound[] | null {
+  const order = shuffled([...Array(playerCount).keys()], random);
+  const coed = genders ? coedSeats(genders) : null;
+  const label = coed
+    ? coed.seats.map((gender) => {
+        const next = order.findIndex((p) => genders![p] === gender);
+        return order.splice(next, 1)[0];
+      })
+    : order;
+  const relabelled = shuffled(design, random).map((round) =>
+    round.map((g) => g.map((p) => label[p]) as PlannedMatch),
+  );
+  return packRounds(relabelled, playerCount, courts, length, random);
 }
 
 // ---------------------------------------------------------------------------
@@ -377,10 +509,13 @@ export function planOpponentBalanced(
  * hasn't partnered at all), then opponent counts as even as possible, then
  * avoiding back-to-back rests. Each term is a sum of squares, which for a
  * fixed total is smallest when the counts are as equal as they can be.
+ * W_THIRD comes on top for every meeting past the second, which is the
+ * format's limit and not just an uneven count.
  */
 const W_GAMES = 1e7;
 const W_PARTNER = 1e4;
 const W_OPPONENT = 10;
+const W_THIRD = 40;
 const W_REST = 1;
 /** Temperatures in cost units: a few opponent imbalances early, none late. */
 const T_START = 40;
@@ -393,13 +528,19 @@ function anneal(
   options: OpponentPlanOptions,
 ): PlannedRound[] {
   const random = options.random ?? Math.random;
-  const steps = options.steps ?? 200_000;
-  const restarts = options.restarts ?? 3;
+  const { played } = options;
   const seats = courts * 4;
+  // On top of a night under way, many short tries find a way through more often
+  // than a few long ones. Each is as long as what's left to draw, and together
+  // they take about as long as a new night does.
+  const steps = options.steps ?? (played ? 60 * seats * roundCount : 200_000);
+  const restarts =
+    options.restarts ?? (played ? Math.ceil(8_000 / (seats * Math.max(4, roundCount))) : 3);
 
   let best: PlannedRound[] = [];
   let bestCost = Infinity;
-  const floor = lowerBound(n, seats, roundCount);
+  // With games already played there is no telling how even it can still get.
+  const floor = played ? -Infinity : lowerBound(n, seats, roundCount);
 
   for (let attempt = 0; attempt < restarts && bestCost > floor; attempt++) {
     // Each round is an order of all players; the first `seats` are on court in
@@ -412,16 +553,25 @@ function anneal(
       order.push(shuffled(rotated.slice(0, seats), random).concat(rotated.slice(seats)));
     }
 
-    const games = new Array(n).fill(0);
+    const games = Array.from({ length: n }, (_, p) => played?.games(p) ?? 0);
     const partner = new Int32Array(n * n);
     const opp = new Int32Array(n * n);
+    if (played) {
+      for (let a = 0; a < n; a++) {
+        for (let b = a + 1; b < n; b++) {
+          partner[a * n + b] = played.partnered(a, b);
+          opp[a * n + b] = played.faced(a, b);
+        }
+      }
+    }
     const sits: boolean[][] = order.map(() => new Array(n).fill(false));
+    // Counted from where the night stands, so only differences mean anything.
     let cost = 0;
 
-    const bump = (arr: Int32Array, a: number, b: number, d: number, w: number) => {
+    const bump = (arr: Int32Array, a: number, b: number, d: number, w: number, third = 0) => {
       const i = a < b ? a * n + b : b * n + a;
       const x = arr[i];
-      cost += w * ((x + d) * (x + d) - x * x);
+      cost += w * ((x + d) * (x + d) - x * x) + third * (pastTwo(x + d) - pastTwo(x));
       arr[i] = x + d;
     };
     const restCost = (r: number, p: number) =>
@@ -433,10 +583,10 @@ function anneal(
         const [a1, a2, b1, b2] = [o[k], o[k + 1], o[k + 2], o[k + 3]];
         bump(partner, a1, a2, d, W_PARTNER);
         bump(partner, b1, b2, d, W_PARTNER);
-        bump(opp, a1, b1, d, W_OPPONENT);
-        bump(opp, a1, b2, d, W_OPPONENT);
-        bump(opp, a2, b1, d, W_OPPONENT);
-        bump(opp, a2, b2, d, W_OPPONENT);
+        bump(opp, a1, b1, d, W_OPPONENT, W_THIRD);
+        bump(opp, a1, b2, d, W_OPPONENT, W_THIRD);
+        bump(opp, a2, b1, d, W_OPPONENT, W_THIRD);
+        bump(opp, a2, b2, d, W_OPPONENT, W_THIRD);
         for (const p of [a1, a2, b1, b2]) {
           const g = games[p];
           cost += W_GAMES * ((g + d) * (g + d) - g * g);
@@ -543,21 +693,25 @@ function anneal(
   return best;
 }
 
-/** Sum of squares of `total` units spread as evenly as possible over `bins`. */
-function evenSquares(total: number, bins: number): number {
+const pastTwo = (meetings: number) => Math.max(0, meetings - 2);
+
+/** `cost` summed over `total` units spread as evenly as possible over `bins`. */
+function evenly(total: number, bins: number, cost: (count: number) => number): number {
   const lo = Math.floor(total / bins);
   const hi = total - lo * bins; // bins that get one more
-  return hi * (lo + 1) ** 2 + (bins - hi) * lo ** 2;
+  return hi * cost(lo + 1) + (bins - hi) * cost(lo);
 }
 
 /** The cost of a perfectly even schedule; the search stops if it gets there. */
 function lowerBound(n: number, seats: number, rounds: number): number {
   const pairs = (n * (n - 1)) / 2;
   const games = rounds * (seats / 4);
+  const square = (x: number) => x * x;
   return (
-    W_GAMES * evenSquares(rounds * seats, n) +
-    W_PARTNER * evenSquares(games * 2, pairs) +
-    W_OPPONENT * evenSquares(games * 4, pairs)
+    W_GAMES * evenly(rounds * seats, n, square) +
+    W_PARTNER * evenly(games * 2, pairs, square) +
+    W_OPPONENT * evenly(games * 4, pairs, square) +
+    W_THIRD * evenly(games * 4, pairs, pastTwo)
   );
 }
 
@@ -581,4 +735,100 @@ export function pairCounts(
     }
   }
   return { partner, opponent };
+}
+
+/**
+ * The format as the app draws it: `rounds` more rounds for these players, on
+ * top of whatever has been played tonight. The counterpart of planRegular.
+ *
+ * On a night under way it searches around the games already played, which keeps
+ * both limits as far as it can: when the group has grown or shrunk, some pairs
+ * may meet a third time. When it hasn't, the `unplayed` rounds being replaced
+ * already hold a better answer, so they are kept with any newcomer in the seat
+ * of whoever left.
+ */
+export function planOpponent(
+  players: GenPlayer[],
+  courtCount: number,
+  rounds: number,
+  history: SessionHistory = emptyHistory(),
+  random: () => number = Math.random,
+  unplayed: Games[] = [],
+): Round[] {
+  const started = Object.keys(history.gamesPlayed).length > 0;
+  const kept =
+    started && unplayed.length === rounds
+      ? reseat(unplayed, players, courtsUsed(players.length, courtCount), history, random)
+      : null;
+  if (kept) return kept;
+
+  const id = (i: number) => players[i].id;
+  const plan = planOpponentBalanced(players.length, courtCount, rounds, {
+    random,
+    genders: players.map((p) => p.gender ?? "unspecified"),
+    played: started
+      ? {
+          games: (i) => history.gamesPlayed[id(i)] ?? 0,
+          partnered: (a, b) => history.partnerCounts[pairKey(id(a), id(b))] ?? 0,
+          faced: (a, b) => history.opponentCounts[pairKey(id(a), id(b))] ?? 0,
+        }
+      : undefined,
+  });
+
+  return (plan?.rounds ?? []).map((round) =>
+    asRound(round.map(([a1, a2, b1, b2]) => [id(a1), id(a2), id(b1), id(b2)]), players),
+  );
+}
+
+function asRound(games: Games, players: GenPlayer[]): Round {
+  const playing = new Set(games.flat());
+  return {
+    courts: games.map(([a1, a2, b1, b2], i) => ({ courtNo: i + 1, teamA: [a1, a2], teamB: [b1, b2] })),
+    sittingOut: players.filter((p) => !playing.has(p.id)).map((p) => p.id),
+  };
+}
+
+/**
+ * The unplayed rounds in a new order, with each newcomer in the seat of somebody
+ * who left. Null when the group isn't the same size, the courts have changed, or
+ * a limit wouldn't hold after all.
+ */
+function reseat(
+  unplayed: Games[],
+  players: GenPlayer[],
+  courts: number,
+  history: SessionHistory,
+  random: () => number,
+): Round[] | null {
+  const seated = new Set(unplayed.flat(2));
+  const here = new Set(players.map((p) => p.id));
+  const left = [...seated].filter((id) => !here.has(id));
+  // Someone who has played tonight but isn't in these rounds is only resting.
+  const arrived = shuffled(
+    players.map((p) => p.id).filter((id) => !seated.has(id) && !history.gamesPlayed[id]),
+    random,
+  );
+  if (left.length !== arrived.length || unplayed.some((games) => games.length > courts)) return null;
+
+  const seatOf = new Map(left.map((id, i) => [id, arrived[i]]));
+  const now = (id: string) => seatOf.get(id) ?? id;
+  const full = unplayed.filter((games) => games.length === courts);
+  const short = unplayed.filter((games) => games.length < courts);
+  // The design may close with one short round. Otherwise a court has been added.
+  if (short.length > 1 || full.length === 0) return null;
+
+  const night = [...shuffled(full, random), ...short].map((games) =>
+    asRound(
+      shuffled(games, random).map(([a1, a2, b1, b2]) => [now(a1), now(a2), now(b1), now(b2)]),
+      players,
+    ),
+  );
+  const after = night.reduce(applyRound, history);
+  const kept = players.every((a, i) =>
+    players.slice(i + 1).every((b) => {
+      const pair = pairKey(a.id, b.id);
+      return (after.partnerCounts[pair] ?? 0) <= 1 && (after.opponentCounts[pair] ?? 0) <= 2;
+    }),
+  );
+  return kept ? night : null;
 }

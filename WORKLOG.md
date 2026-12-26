@@ -1,5 +1,60 @@
 # Shared work log
 
+## Two formats do what their names say, still v2.4 - Claude, 2026-12-26
+
+Owner request: the regular round robin should only make everyone partner with
+everyone else once and leave the rest to chance, with no gender consideration;
+"Partner once, face twice" should let nobody face the same player more than
+twice, with a simple description that doesn't mention men's or women's nights.
+
+What the code did before, on the six real regular nights since 11-22: nobody
+partnered twice, but it also spread opponents evenly and (since v2.3) kept two
+men off two women. And "Partner once, face twice" drew mixed nights like the
+regular one by default, and let a third meeting in at several player counts
+without an exact design and on some shorter nights.
+
+- Regular: matchmaking/regular.ts, one rule, everything else a shuffle. A new
+  night, a rebuild and an added round are one call that counts the rounds
+  already played, so a mid-night arrival no longer makes partners repeat, and a
+  night longer than the rotation has everyone partner everyone first. It looks
+  for the longest run even when fewer rounds are asked for, so a round added
+  later still has new partners, and has a budget so that a crowd arriving late
+  can't make it run for a minute.
+- Partner once, face twice: the same on every night. The men/women choice from
+  12-24 is removed (gender.ts mixedRoster, plan.ts exactOnMixed, schedule.ts
+  scheduleInputs and err.exactGone went with it). A second table of base rounds
+  covers the sizes without an exact design. Where the search can't keep both
+  limits, the night is cut from the design, so nobody meets a third time at any
+  length up to the design's, 4 to 24 players. A rebuild keeps the rounds it has,
+  newcomers in the seats of whoever left. When the group has grown or shrunk it
+  has to search, and a few pairs may still meet a third time (measured numbers
+  in PORT 4.9). None of the 39 real nights since August had anyone join or leave
+  mid-draw. On mixed nights it still picks the seating with the fewest
+  two-men-against-two-women games, which costs neither limit.
+- Gender balanced is unchanged, and is now the only format with a rule about
+  gender.
+- Play screen: the round count follows who is here until somebody types. One
+  line says when the rounds asked for are more than the format can keep its
+  promise for, on a new night, an added round and a rebuild (plan.ts
+  roundsLeft). A rebuild starts at the number of rounds it replaces, in every
+  format, instead of a whole night.
+- A rebuild checks everything before it removes a round (these two formats also
+  draw first and swap old for new in one locked step), so one that is refused
+  leaves the night as it was. One that crosses with a score entry is refused
+  rather than losing the score.
+- Texts in three languages: both descriptions and the two v2.4 release notes.
+- What random opponents cost, 40 draws each: with 10 players on 2 courts the
+  pair that meets most goes from about 3.3 to 4.3 meetings and 5 of 45 pairs
+  never meet (1 before); with five men and five women about 3 of 20 games are
+  two men against two women (0 before). "Partner once, face twice" has 2, 0, 0.
+- An independent reviewer read the first version, redrew it at every size and
+  compared 2,005 draws of the other formats with the old code (identical). It
+  found the third meetings in same-size rebuilds, the missing warnings on added
+  rounds and rebuilds, the slow crowd case and a few sentences the code didn't
+  back. All fixed above.
+- No migration, no production data touched. Docs: PORT 4.1, 4.4, 4.6, 4.9 and the
+  rebuild section of 5; PORT-v2.4; PROJECT.
+
 ## Review fixes, still v2.4 - Claude, 2026-12-24
 
 The owner approved these items from the review below and asked to keep the

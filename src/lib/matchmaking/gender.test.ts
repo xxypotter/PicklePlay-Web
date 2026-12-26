@@ -6,8 +6,8 @@ import {
   WEIGHTS,
   type GenPlayer,
 } from "./generator";
-import { countViolations, matchViolates, mixedRoster, type Gender } from "./gender";
-import { planPerfectSchedule, scheduleInputs, type PlannedRound } from "./schedule";
+import { countViolations, matchViolates, type Gender } from "./gender";
+import { planPerfectSchedule, type PlannedRound } from "./schedule";
 
 /** Deterministic PRNG, so a failure is reproducible rather than a bad night. */
 function mulberry(seed: number): () => number {
@@ -220,9 +220,10 @@ describe("generateRound, gender format", () => {
     // Twenty repeated partnerships, which is what "top priority" has to mean
     // for a search that weighs one thing against another.
     expect(WEIGHTS.gender.gender).toBeGreaterThan(WEIGHTS.gender.partner * 20 - 1);
-    // v2.3: the regular round robin keeps two men off two women too.
-    expect(WEIGHTS.regular.gender).toBe(WEIGHTS.gender.gender);
-    expect(WEIGHTS.balanced.gender).toBe(0);
+    // It is this format's rule and nobody else's.
+    for (const [format, weights] of Object.entries(WEIGHTS)) {
+      if (format !== "gender") expect(weights.gender, format).toBe(0);
+    }
   });
 
   it("never puts two men against two women when adding a round", () => {
@@ -297,10 +298,7 @@ describe("generateRound, gender format", () => {
   });
 });
 
-describe("regular round robin keeps two men off two women (v2.3)", () => {
-  const players = (genders: Gender[]): GenPlayer[] =>
-    genders.map((gender, i) => ({ id: `p${i}`, rating: 3 + (i % 5) * 0.4, gender }));
-
+describe("the rule and the rotation together", () => {
   it("whole-session draw: zero violations and every partnership exactly once", () => {
     for (const [m, f] of [[5, 3], [4, 4], [6, 4]] as const) {
       const n = m + f;
@@ -325,50 +323,4 @@ describe("regular round robin keeps two men off two women (v2.3)", () => {
     }
   });
 
-  it("adding a round never puts two men against two women", () => {
-    for (const genders of [roster(4, 4), roster(9, 3), roster(6, 2, 2)]) {
-      const byId = new Map(players(genders).map((p) => [p.id, p.gender!]));
-      for (let seed = 0; seed < 20; seed++) {
-        const round = generateRound(players(genders), Math.floor(genders.length / 4), undefined, {
-          format: "regular",
-          random: mulberry(seed),
-        });
-        for (const court of round.courts) {
-          expect(
-            matchViolates(
-              byId.get(court.teamA[0])!,
-              byId.get(court.teamA[1])!,
-              byId.get(court.teamB[0])!,
-              byId.get(court.teamB[1])!,
-            ),
-          ).toBe(false);
-        }
-      }
-    }
-  });
-
-  it("stays rating-blind: only the gender-balanced format is told ratings", () => {
-    const people = roster(5, 5).map((gender, i) => ({ gender, rating: 2.5 + i * 0.3 }));
-    expect(scheduleInputs("regular", people)).toEqual({ genders: roster(5, 5) });
-    expect(scheduleInputs("gender", people)).toEqual({ genders: roster(5, 5), ratings: people.map((p) => p.rating) });
-
-    // And it matters: told the ratings, the same seed draws a different night.
-    const draw = (format: "regular" | "gender") =>
-      planPerfectSchedule(10, 2, 10, { random: mulberry(7), ...scheduleInputs(format, people) });
-    expect(draw("regular")).toEqual(planPerfectSchedule(10, 2, 10, { random: mulberry(7), genders: roster(5, 5) }));
-    expect(draw("gender")).not.toEqual(draw("regular"));
-  });
-});
-
-describe("mixedRoster (v2.4)", () => {
-  it("is true only when two men could face two women", () => {
-    expect(mixedRoster(roster(4, 4))).toBe(true);
-    expect(mixedRoster(roster(6, 2))).toBe(true);
-    expect(mixedRoster(roster(2, 2, 4))).toBe(true);
-    expect(mixedRoster(roster(7, 1))).toBe(false);
-    expect(mixedRoster(roster(0, 8))).toBe(false);
-    expect(mixedRoster(roster(8, 0))).toBe(false);
-    // Unspecified players are neutral: they never make a roster mixed.
-    expect(mixedRoster(roster(1, 1, 6))).toBe(false);
-  });
 });

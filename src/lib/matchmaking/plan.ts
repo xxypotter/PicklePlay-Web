@@ -20,8 +20,8 @@
  * C(9,2). Ask for 8 rounds instead and condition 1 fails — 64 slots over 9
  * players — so one player necessarily plays 8 while the other eight play 7.
  */
-import type { Gender } from "./gender";
-import { coedSeats, whistGameCount, whistRoundCount } from "./opponent";
+import { emptyHistory, pairKey, type SessionHistory } from "./generator";
+import { designLength, whistRoundCount } from "./opponent";
 
 export interface RoundPlan {
   rounds: number;
@@ -46,7 +46,8 @@ export function splitsEvenly(
   return ((rounds * seats) % playerCount) === 0;
 }
 
-const MAX_ROUNDS = 20;
+/** The longest night the app draws. */
+export const MAX_ROUNDS = 20;
 
 /**
  * The round count a regular round robin wants.
@@ -97,11 +98,11 @@ export function planCasualRounds(playerCount: number, courtCount: number): numbe
 }
 
 /**
- * The round count an opponent balanced round robin wants.
+ * The round count "partner once, face twice" wants.
  *
- * Where the full "partner once, face twice" design exists and fits under the
+ * Where everyone can partner once and face each other exactly twice within the
  * round cap, that length, flagged `exact`. Otherwise the regular round robin's
- * answer, which the planner then balances as well as it can.
+ * answer, brought down to an even split that still keeps both limits.
  */
 export function planOpponentRounds(
   playerCount: number,
@@ -112,27 +113,106 @@ export function planOpponentRounds(
     return { rounds: exact, gamesEach: playerCount - 1, fullCoverage: true, exact: true };
   }
   const regular = planRegularRounds(playerCount, courtCount);
-  return regular ? { ...regular, exact: false } : null;
-}
+  if (!regular) return null;
 
-export interface ExactOnMixed {
-  rounds: number;
-  games: number;
-  /** Games that will put two men against two women. The draw matches this number. */
-  clashes: number;
+  const longest = designLength(playerCount, courtCount) ?? MAX_ROUNDS;
+  let { rounds } = regular;
+  while (rounds > longest || !splitsEvenly(playerCount, courtCount, rounds)) rounds--;
+  return {
+    rounds,
+    gamesEach: (rounds * seatsFor(playerCount, courtCount)) / playerCount,
+    fullCoverage: false,
+    exact: false,
+  };
 }
 
 /**
- * What the exact "partner once, face twice" draw costs on a mixed night, or
- * null when this many players on these courts have no exact draw.
+ * How many more rounds a format can keep its promise for: nobody partners
+ * twice, and in "partner once, face twice" nobody meets a third time. With no
+ * `history` that is the longest whole night; otherwise it is what's left of one.
  *
- * A mixed night draws like the regular round robin by default. The organizer
- * may choose the exact design instead (one retyped it by hand on 2026-12-20),
- * and this is what the play screen tells them before they do.
+ * On a night under way this counts who can still partner and meet whom, so it is
+ * a ceiling: past it a repeat is certain, short of it one is still possible.
+ *
+ * Null for the formats that promise neither.
  */
-export function exactOnMixed(genders: readonly Gender[], courtCount: number): ExactOnMixed | null {
-  const plan = planOpponentRounds(genders.length, courtCount);
-  if (!plan?.exact) return null;
-  const seats = coedSeats(genders);
-  return seats && { rounds: plan.rounds, games: whistGameCount(genders.length), clashes: seats.clashes };
+export function roundsLeft(
+  format: string,
+  ids: string[],
+  courtCount: number,
+  history: SessionHistory = emptyHistory(),
+): number | null {
+  const seats = seatsFor(ids.length, courtCount);
+  if (seats === 0) return null;
+  const spare = (most: number, counts: Record<string, number>) =>
+    ids.map((a) => ids.map((b) => (a === b ? 0 : Math.max(0, most - (counts[pairKey(a, b)] ?? 0)))));
+  const partners = () => roundsThatFit(spare(1, history.partnerCounts), seats, 1);
+
+  if (format === "regular") return partners();
+  if (format !== "opponent") return null;
+
+  const design = designLength(ids.length, courtCount);
+  if (design === null) return null;
+  // Everyone here has played or sat out every round so far.
+  const played = (history.gamesPlayed[ids[0]] ?? 0) + (history.sitOuts[ids[0]] ?? 0);
+  // The design may close with a short round. Rounds added to a night never are.
+  if (played === 0) return design;
+  const meetings = roundsThatFit(spare(2, history.opponentCounts), seats, 2);
+  return Math.max(0, Math.min(partners(), meetings, design - played));
+}
+
+/**
+ * The most rounds in which everyone on court meets `perRound` people, when each
+ * pair has `spare[a][b]` meetings left.
+ *
+ * Found by counting, two ways. Nobody can use more meetings than they have left
+ * or than the rounds give them. And a late arrival may have a new meeting with
+ * everybody and still only fit in `perRound` of them a round, so the few people
+ * with the most left are set aside, and what the others have left among
+ * themselves has to cover the rest.
+ */
+export function roundsThatFit(spare: number[][], seats: number, perRound: number): number {
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+  const people = spare
+    .map((row, i) => ({ i, left: sum(row) }))
+    .sort((a, b) => b.left - a.left);
+
+  // among[k]: meetings left between the people outside the top k.
+  const among = [sum(people.map((p) => p.left)) / 2];
+  people.forEach(({ i }, k) => {
+    among.push(among[k] - sum(people.slice(k + 1).map((q) => spare[i][q.i])));
+  });
+
+  const fits = (rounds: number) => {
+    const most = people.map((p) => Math.min(rounds * perRound, p.left));
+    const needed = (rounds * perRound * seats) / 2;
+    let aside = 0;
+    return (
+      sum(most) >= 2 * needed &&
+      among.every((others, k) => {
+        aside += k > 0 ? most[k - 1] : 0;
+        return others + aside >= needed;
+      })
+    );
+  };
+
+  let rounds = 0;
+  while (seats > 0 && fits(rounds + 1)) rounds++;
+  return rounds;
+}
+
+/**
+ * Where the rebuild box starts. Before anything is played it is a whole night
+ * for whoever is here now. After that, as many rounds as the rebuild throws
+ * away, so the night ends when it was going to, or fewer if the format can't
+ * keep its promise that long.
+ */
+export function rebuildLength(
+  wholeNight: number,
+  played: number,
+  unplayed: number,
+  limit: number | null,
+): number {
+  if (played === 0) return wholeNight;
+  return Math.max(1, Math.min(unplayed || wholeNight - played, limit ?? Infinity));
 }

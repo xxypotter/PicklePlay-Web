@@ -418,54 +418,48 @@ sit-outs are shared as evenly as the numbers allow.
 
 ### 4.1 Regular round robin — partner everyone once
 
-The promise is a property of the **whole schedule**, not of any single round, so
-it is solved as one problem. Nine players over nine rounds need exactly the 36
-partnerships that exist, which makes it a decomposition of the complete graph.
+**That is its only rule** (owner's definition, 2026-12-26). Who you face, and
+the order your partners come in, is random: no rating, gender or
+repeated-opponent term anywhere. Games and rests are still shared evenly, as in
+every format.
 
-Algorithm, per attempt (500 randomized restarts):
+The promise is a property of the **whole night**, not of any single round. Nine
+players over nine rounds need exactly the 36 partnerships that exist, which
+makes it a decomposition of the complete graph; a round picked without looking
+ahead can leave a later one with nobody who hasn't partnered yet. So however
+many rounds are wanted are solved together, on top of whatever has been played.
+Look for the longest run there is, up to 20 rounds, and keep the first ones
+asked for: stopping at the number asked for would leave a round added later with
+whatever partnerships happen to be over. A new night, a rebuild and one more
+round are the same call (`planRegular` in `src/lib/matchmaking/regular.ts`):
 
-1. Choose who rests: most games played rests next; among equals, whoever has
-   rested least often.
-2. Find a perfect matching on the seated players using **only partnerships
-   nobody has had yet** (backtracking, shuffled candidate order).
-3. Group those pairs into matches, choosing the grouping that minimises repeated
-   opponents (exhaustive — there are few groupings at ≤4 courts).
-4. If a round can't be matched, retry with different rest choices (8 tries),
-   then abandon the attempt.
+1. The open partnerships are the ones used least so far: on a new night, all of
+   them.
+2. Round by round, choose who rests (most games played rests next; among
+   equals, whoever has rested least often), then find a perfect matching of the
+   seated players on open partnerships only (backtracking, shuffled order). If
+   there is none, try other rests, 8 times in all.
+3. Shuffle the teams into games and courts. Nothing is optimised here.
+4. Start over, up to 500 times, until the run is as long as it can be. Keep the
+   longest found. Once it covers the rounds asked for, stop after 50 tries.
+   Six people arriving at once can make every try hopeless, so the whole draw
+   also has a budget of a million pairs tried.
+5. Rounds still missing? Add one from the per-round generator below, which
+   repeats as few partners as it can, and go back to 1.
 
-**Score every valid schedule and keep the best, rather than returning the first
-that works.** Partnership uniqueness holds either way; what the extra restarts
-buy is *opponent* spread, which is not a hard constraint and quietly goes wrong.
-Nine players over nine rounds fill 72 opponent slots across 36 pairs — exactly
-two each is available, and a first-fit draw gave one pair four meetings and ten
-pairs three or more. Score by squared error against that ideal, counting pairs
-who never met as if they were two short (otherwise a schedule hides its gaps by
-never creating the encounter). Over 50 draws this takes the worst "faced N
-times" from 4 down to 3 in 48 of them, and costs ~60ms — paid once at layout,
-not per round.
+For every size from 4 to 24 this finds the full rotation (up to 20 rounds), and
+on a longer night everyone partners everyone before anyone repeats. Going round
+by round instead left pairs who never partnered while others repeated, and after
+an arrival or a departure mid-night it repeated a partner in half or more of the
+draws. Now a rebuild repeats none for the same people, a swap or an arrival, and
+hardly ever after a departure (3 of 58 situations tried with 8 to 17 players).
 
-Return null when no perfect schedule exists — `rounds * seats/2 > C(n,2)` —
-and fall back to the per-round generator. **Never silently ship a flawed draw:**
-the bug this replaced gave 9 players 34 distinct partnerships instead of 36.
-
-Only from a clean slate. Adding a round mid-session uses the per-round path.
-
-**Two men never face two women where the rotation allows it** (v2.3). The
-planner gets a gender per seat, exactly as for §4.4, but stays rating-blind.
-(The web app broke that from 2026-11-22 to 12-24: the code passed ratings
-whenever it passed genders, so this format drew like §4.4 and one pair met five
-times in eight games. Decide each input by format, in one tested place.)
-Coed nights run as a plain round robin had put MM against FF in 10 of 11 mixed
-sessions; the men won 28 of 32 of those games on a mean rating edge of 0.18.
-Partner coverage is unchanged — the rule only chooses who faces whom. Where the
-two genuinely conflict (exactly two women in a full rotation must partner once,
-and then can only face two men) this format keeps the rotation and accepts that
-one game; gender-balanced makes the opposite choice. Measured across 8–16
-players and 2–8 women, MM-v-FF games fall from 1–8.5 per night to 0 (1 in the
-forced case); the cost is opponent variety, the most-repeated opponent pairing
-rising by about half a meeting and up to two pairs never facing. A deeper search
-(3,000 restarts) won back little at six times the time. Adding a round applies
-the rule as a hard constraint, like §4.4.
+Until 2026-12-26 this format also spread opponents and kept two men off two
+women (v2.3), and from 2026-11-22 to 12-24 it read ratings by accident. The
+price of dropping all that, over 40 draws: the pair that meets most meets about
+4.3 times instead of 3.3 (8–10 players), 3 to 5 pairs never meet instead of 1,
+and with 5 men and 5 women about 3 of 20 games are two men against two women.
+§4.4 is the format for the men/women rule, §4.9 the one for even opponents.
 
 ### 4.2 Balanced — even team ratings
 
@@ -481,7 +475,7 @@ cost = Σ over courts:
 ```
 
 ```
-regular   { balance:   0, partner: 50, opponent: 3, spread: 0, gender:    0 }
+regular   { balance:   0, partner: 50, opponent: 0, spread: 0, gender:    0 }
 balanced  { balance: 100, partner:  6, opponent: 2, spread: 4, gender:    0 }
 gender    { balance:  20, partner: 50, opponent: 3, spread: 0, gender: 1000 }
 fixed     { balance: 100, partner: -8, opponent: 2, spread: 4, gender:    0 }
@@ -546,8 +540,13 @@ A player who left gender unspecified makes their team neutral and can never
 trigger a violation. That is deliberate: "unspecified" is also how someone opts
 out of the gendered rankings, so it is a real choice and must not be guessed at.
 
-Try the whole-session partner-unique planner first. If its plan has any
-MM-versus-FF games, discard that plan and generate rounds with a hard gender
+Try the whole-session planner first (`planPerfectSchedule` in `schedule.ts`,
+only from a clean slate). It builds a night like §4.1 does, but groups each
+round's teams into the games that repeat the fewest opponents, tries 500 whole
+nights, and keeps the one whose opponents are spread most evenly: squared error
+against the average number of meetings, pairs who never met included. A
+first-fit draw had one pair of nine players meeting four times. If its plan has
+any MM-versus-FF games, discard that plan and generate rounds with a hard gender
 constraint. A valid initial draw is always possible by exchanging one player
 on each violating court; hill climbing then rejects any invalid candidate.
 Rest fairness is unchanged. With 10 men and 2 women, complete partner coverage
@@ -580,13 +579,11 @@ roster (mean team gap / matches over 0.5 / pairs who never meet, of 45):
 
 Partnership coverage was 40 of 40 and violations zero at *every* weight. At 25
 the worst pair meets four times and five pairs never meet at all, which is
-exactly the opponent clustering §4.1 exists to prevent. **`BALANCE_WEIGHT = 10`.**
+exactly the opponent clustering the search exists to prevent. **`BALANCE_WEIGHT = 10`.**
 
-Pass ratings for this format only. The regular round robin is deliberately
-rating-blind and handing it ratings would quietly turn it into something else.
-Since v2.3 the regular round robin applies the same matchup rule (§4.1); what
-distinguishes this format is the rating balance, and that it gives up a
-partnership rather than allow the one forced MM-v-FF game.
+This is the only format with a rule about gender. "Partner once, face twice"
+uses it only to choose between seatings that are equally good (§4.9), and
+ratings go to neither that planner nor the regular one.
 
 ### 4.5 Custom
 Rounds are still generated (balanced weights), but the organizer expects to
@@ -605,6 +602,25 @@ gamesEach    = rounds * seats / players
 
 Nine players on two courts → 9 rounds, 8 games each, one sitting out per round,
 and you partner everyone exactly once.
+
+The box follows the suggestion, which changes with who is here, until somebody
+types in it.
+
+**How long the format can keep its promise** (`roundsLeft`) is counted from who
+can still partner and meet whom. On a new night that is `floor(n(n − 1) / seats)`
+rounds for the regular round robin and the design's length for §4.9. Mid-night
+it has to notice that a late arrival has a new partner in everybody but can only
+partner one a round: eight players after three rounds have 16 partnerships left,
+a ninth adds at most one a round, so 5 more rounds fit and 6 don't. Ask for more
+than that and one line says what gives, under the box for a new night, under
+"Add another round" and under the rebuild box: "Past 7 rounds, some partners
+repeat." For §4.9 the count is only a ceiling once a night is under way, so there
+the line shows without a number unless the rebuild keeps the rounds it has.
+
+**A rebuild starts at the number of rounds it replaces** (`rebuildLength`), in
+every format, so the night ends when it was going to. It starts lower when the
+promise can't be kept that long, and at a whole night when nothing has been
+played.
 
 ### 4.7 Medal round — how a fixed-partner night finishes
 
@@ -731,53 +747,64 @@ Swiss games rate exactly like any other game; the format adds no rating rule.
 
 ### 4.9 Partner once, face twice (v2.4, contributed by Alec, 18birdies)
 
-Enum value `opponent` (migration 0021). Goal: every pair partners exactly once
-and faces each other exactly twice. That is a *whist tournament*; it exists
-exactly when players ≡ 0 or 1 (mod 4), because C(n,2) partnerships must be
-even (two per game), and then 4·C(n,2)/2 opponent slots give exactly two per
-pair. Pure planner: `src/lib/matchmaking/opponent.ts`.
+Enum value `opponent` (migration 0021). The rule: partner with everyone once,
+and never face the same player more than twice. It is the same on every night,
+whoever is playing (owner's definition, 2026-12-26; before that a mixed night
+drew like the regular round robin unless its organizer chose otherwise). Ratings
+play no part. Planner: `src/lib/matchmaking/opponent.ts`.
+
+The ideal is every pair partnering exactly once and facing each other exactly
+twice. That is a *whist tournament*; it exists exactly when players ≡ 0 or 1
+(mod 4), because C(n,2) partnerships must be even (two per game), and then
+4·C(n,2)/2 opponent slots give exactly two per pair.
 
 - **Exact design.** One base round per n (4, 5, 8, 9, 12, 13, 16, 17, 20, 21,
   24), developed by a group: Z_q (q = n, or q = n − 1 plus a fixed player for
   n ≡ 0 mod 4), or Z_3 × Z_3 for nine (no cyclic design over Z_9). n − 1 games
   each. Seats are relabelled at random and rounds shuffled each draw.
+- **The counts in between** (6, 7, 10, 11, 14, 15, 18, 19, 22, 23): a second
+  table, `NEAR_BASES`. n rounds, each the base round shifted by one more
+  (mod n), on floor(n/4) courts. Its teams all sit a different distance apart,
+  never n/2, so no partnership comes back, and every distance is opposed once or
+  twice, so everyone meets and nobody meets a third time.
 - **Fewer courts than a design round needs** (12 on 2, 13 on 2, 16 on 3):
   lcm(m, c)/m design rounds are cut as a block into rounds of c games by a
   small exact search; at most the last round is short. Counts stay exact.
 - **Suggested length** (`planOpponentRounds`): ceil(games / courts) when the
-  design exists and fits the 20-round cap; else the regular round robin's
-  suggestion. The hint says "{n−1} games each, sitting out {k} — everyone
-  partners each other once and faces each other twice".
-- **Otherwise** (other counts, other lengths, past the cap): simulated
-  annealing over the whole night, with strict priorities: even games per
-  player, then partnerships as even as possible (nobody twice while a pair has
-  none), then opponent counts as even as possible, then fewest back-to-back
-  rests. Moves: swap two seats in a round; swap two whole teams between games;
-  trade a game and a rest between two players across two rounds.
-- Rating-blind. **Not by default on mixed rosters** (owner's decision, v2.4):
-  with at least two stated men and two stated women present, facing everyone
-  twice forces some MM-v-FF games — at best 2 of 14 with 4+4, 4 of 33 with 6+6,
-  6 of 60 with 8+8. So a mixed night draws exactly like the regular round robin:
-  gender rule, partner once. `mixedRoster` in gender.ts decides. One-gender
-  nights (or one player of the other gender) get the design.
-- **The organizer may pick the design on a mixed night** (2026-12-24), where
-  one exists for that many players and courts. Two buttons above the round
-  count: "Avoid 2 men vs 2 women" (default) and "Everyone faces everyone
-  twice", which says how many of its games will be two men against two women.
-  Offered when creating the draw and when rebuilding with nothing played yet.
-  Its length is the design's, so the round count is fixed. `coedSeats` chooses
-  which seats are the men's: a man–woman swap descent from 80 fixed-seed starts,
-  equal to an exhaustive search for every split up to 17 players. The fixed seed
-  is what makes the number shown the number drawn; players are still assigned at
-  random within each gender. The request carries the length the organizer was
-  shown; if the players changed so that it no longer fits, or a game has been
-  played, it is refused before anything is deleted. "Avoid", not "never": with
-  exactly two women, they partner once and then can only face two men.
-- Only from a clean slate; rounds added later, or a rebuild after scored
-  rounds, use the regular round robin's generator.
+  exact design exists and fits the 20-round cap; else the regular round robin's
+  suggestion, brought down to an even split no longer than the design (6 rounds
+  for 6 players, 7 for 7, 15 for 15 on 3 courts).
+- **Any other length**: simulated annealing over the whole night, with strict
+  priorities: even games per player, then partnerships as even as possible
+  (nobody twice while a pair has none), then opponent counts as even as
+  possible with a third meeting costing extra, then fewest back-to-back rests.
+  Moves: swap two seats in a round; swap two whole teams between games; trade a
+  game and a rest between two players across two rounds. A night one or two
+  rounds short of the design is cut from it straight away, choosing rounds that
+  share games evenly, so the missing rounds can still be added. Shorter ones are
+  cut from it only if the search breaks a limit. So both limits hold at every
+  length up to the design's, for every size up to 24.
+- **Longer than the design** the arithmetic runs out, and the play screen says
+  so before the draw is made (§4.6).
+- **Rebuilds** (`planOpponent`). What has been played can't be moved, and a
+  search around it rarely keeps both limits, even for the same people. The rounds
+  being replaced already do, so when just as many people are here as they were
+  drawn for, keep them: new order, courts shuffled, any newcomer in the seat of
+  whoever left. Otherwise search with the partners, opponents and games of the
+  played rounds counted in, as many short tries rather than a few long ones.
+  Partners still don't repeat, but some pairs may meet a third time: on average
+  half a pair after an arrival (at most 5) and two pairs after a departure (at
+  most 11, when thirteen become twelve).
+- **A round added later** is searched for in the same way. It keeps both limits
+  after a night one or two rounds short of the design, but after one three or
+  four rounds short it usually can't.
+- `coedSeats` still seats a mixed night so that two men face two women as rarely
+  as the design allows (2 of 14 games with 4+4, none with 5+5, 6 of 60 with
+  8+8). It is a free choice between equal draws and never costs either limit. It
+  applies to a whole night cut from the exact design, not to the search.
 - First contributed as pull request #1 by Alec (GitHub liangbosdu), whose
   user name here is 18birdies; displayed as "Partner once, face twice" so it
-  isn't confused with the rating-balanced round robin. Enum value `opponent`.
+  isn't confused with the rating-balanced round robin.
 
 ## 5. Session lifecycle
 
@@ -841,15 +868,18 @@ something to do as a side effect of adding a player.
 - A round is **settled** once any of its matches has a score *or a void* —
   voiding records something that happened, it is not an eraser. Settled rounds
   are never touched.
-- Delete the unsettled rounds, **matches first** if your schema nulls the round
-  reference on delete rather than cascading.
+- Replace the unsettled rounds, **matches first** if your schema nulls the round
+  reference on delete rather than cascading. For the two formats that plan the
+  whole night, draw first and then swap old for new in one transaction under the
+  session lock. A rebuild that is refused leaves the night as it was, and it is
+  refused when one of those rounds was scored while the draw was being worked
+  out (the lock score entry takes).
 - **Nothing played yet** → discard everything and re-run the whole-session
-  planner from a clean slate, so a regular or gender draw keeps its
-  partner-once promise.
-- **Some rounds played** → the planner cannot help; it solves a whole session
-  and this one is half spent. Generate a round at a time instead, reading the
-  history the played rounds created, so partner and sit-out fairness carry
-  across the join.
+  planner from a clean slate.
+- **Some rounds played** → draw the rest on top of the history the played
+  rounds created, so partners, games and rests carry across the join. The
+  regular round robin (§4.1) and partner once, face twice (§4.9) solve the rest
+  together; other formats go a round at a time.
 - Refuse once a medal round exists: round-robin rounds cannot follow a final.
 
 For fixed partners the pairs must also be editable **while the session is
@@ -1285,7 +1315,7 @@ Each of these was a real bug found in production.
 - **Dated tuning** — an old match replays to a hardcoded constant, not to
   whatever the engine does today.
 - **Gender balance** — zero violations across eight roster shapes, *and* that
-  partner coverage is unchanged versus the plain round robin, *and* that the
+  partner coverage is unchanged versus a gender-blind draw, *and* that the
   impossible case (10M/2F over a full round robin) returns exactly its floor of
   1 rather than throwing or giving up.
 - **Medal bracket** — 1 v 4 and 2 v 3 from the table; gold provably the two

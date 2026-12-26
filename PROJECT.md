@@ -72,10 +72,8 @@ the code that depends on them, after backup and development validation.
   Standings show the name too; common.youNamed, schedule.filterYou and
   common.me removed.
 - v2.3, continued (2026-11-22, folded in at the owner's request rather than
-  numbered 2.4): the regular round robin keeps two men off two women
-  wherever the partner rotation allows (matchmaking/service.ts passes genders
-  for both round robins; generator.ts WEIGHTS.regular.gender). It stays
-  rating-blind and keeps partner-once; PORT §4.1. Sign-ins slide (auth/
+  numbered 2.4): the regular round robin kept two men off two women until
+  2026-12-26. Sign-ins slide (auth/
   session.ts renewSession + components/SessionRenewer.tsx); Change PIN on Me
   (auth/actions.ts changePinAction); login says "Username" with a forgotten-
   PIN hint; group-wide failed sign-in cap (auth/rate-limit.ts
@@ -96,17 +94,20 @@ the code that depends on them, after backup and development validation.
   (18birdies) as GitHub PR #1 (originally "Opponent balanced round robin"):
   format `opponent` (migration 0021, additive enum value). Partner everyone
   once and face everyone twice (whist tournament) whenever n ≡ 0/1 mod 4 and
-  the design fits 20 rounds; else an annealed, most-even draw. Planner
-  matchmaking/opponent.ts, suggestion plan.ts planOpponentRounds, wired in
-  service.ts createAllRounds. PORT §4.9. A mixed roster (2+ stated men and
-  2+ stated women) draws like the regular round robin instead
-  (gender.ts mixedRoster), per the owner.
-- v2.4, continued (2026-12-24, same version at the owner's request): on a mixed
-  roster the organizer may still pick the exact design (plan.ts exactOnMixed,
-  opponent.ts coedSeats; MixedChoice in PlayControls.tsx). What the whole-session
-  planner is told comes from schedule.ts scheduleInputs, so only the gender
-  format gets ratings. Sign-ups have a daily limit and a superadmin switch
-  (auth/signups.ts, settings row signups_open). Admin lists players who can't
+  the design fits 20 rounds. Planner matchmaking/opponent.ts, suggestion plan.ts
+  planOpponentRounds, wired in service.ts. PORT §4.9.
+- v2.4, formats settled by the owner (2026-12-26, same version): the regular
+  round robin has one rule, partner with everyone once, and random opponents
+  (matchmaking/regular.ts; PORT §4.1). This replaces the v2.3 men/women rule
+  there. "Partner once, face twice" never lets anyone face the same player more
+  than twice, on mixed nights too (the exception: a rebuild after the group has
+  grown or shrunk). Only gender balanced has a rule about gender; opponent.ts
+  coedSeats just picks between equally good seatings. Don't add a rule to a
+  format that its name doesn't state. How many rounds a promise can last is
+  plan.ts roundsLeft; the play screen shows it.
+- v2.4, continued (2026-12-24, same version at the owner's request): sign-ups
+  have a daily limit and a superadmin switch (auth/signups.ts, settings row
+  signups_open). Admin lists players who can't
   sign in (auth/signin-trouble.ts); failed attempts are kept 30 days for real
   usernames. Any path taken from a URL goes through lib/safe-path.ts.
 - A "no" meant for the user is `throw new Refusal(t(...))` (lib/refusal.ts),

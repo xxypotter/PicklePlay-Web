@@ -1,5 +1,7 @@
 /**
- * Whole-session scheduling for the regular round robin.
+ * Whole-session scheduling for the gender-balanced round robin and for fixed
+ * partners. The regular round robin used to start here too; its one rule needs
+ * less, and lives in ./regular.ts.
  *
  * `generateRound` builds one round at a time, hill-climbing on a cost function.
  * That is the right shape for "add another round" mid-session, but it cannot
@@ -39,24 +41,6 @@ export interface PlanOptions {
    * them. See `BALANCE_WEIGHT`.
    */
   ratings?: readonly number[];
-}
-
-/**
- * What the planner is told about the players, by format.
- *
- * Both round robins get genders, because both avoid two men against two women.
- * Only the gender-balanced one gets ratings. The regular one is deliberately
- * rating-blind: from 2026-11-22 to 2026-12-24 it was handed them by accident,
- * drew like a matchmaker, and one pair met five times in eight games.
- */
-export function scheduleInputs(
-  format: "regular" | "gender",
-  roster: readonly { gender?: Gender | null; rating: number }[],
-): Required<Pick<PlanOptions, "genders">> & Pick<PlanOptions, "ratings"> {
-  return {
-    genders: roster.map((p) => p.gender ?? "unspecified"),
-    ratings: format === "gender" ? roster.map((p) => p.rating) : undefined,
-  };
 }
 
 /**

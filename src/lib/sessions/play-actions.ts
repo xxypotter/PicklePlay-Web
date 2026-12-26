@@ -1,13 +1,13 @@
 "use server";
 
-import { and, asc, desc, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, ne, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { Actor } from "@/lib/auth/policy";
 import type { FormState } from "@/lib/auth/types";
 import { getDb } from "@/lib/db";
 import { auditLog, matches, mlpTies, rounds, sessions } from "@/lib/db/schema";
-import { canDrawExact, createAllRounds, createNextRound, getAttending } from "@/lib/matchmaking/service";
+import { createAllRounds, createNextRound, getAttending } from "@/lib/matchmaking/service";
 import { requireLogin } from "@/lib/auth/permissions";
 import { canOrganizeSession, canScoreMatch, canVoidMatch, PermissionError } from "@/lib/auth/policy";
 import { finals, semiFinals, teamStandings, type PlayedMatch } from "./medal";
@@ -143,21 +143,17 @@ const MAX_ROUNDS = 20;
  * Build the whole night's schedule in one go.
  *
  * Generating round by round meant the organizer had to be on their phone
- * between every game, and nobody could see who they were playing later. Rounds
- * are still produced sequentially — each one reads the history the previous
- * ones created, so partner and sit-out fairness still hold across the set.
+ * between every game, and nobody could see who they were playing later.
  */
 export async function generateAllRoundsAction(
   sessionId: string,
   roundCount: number,
-  /** "Partner once, face twice" on a mixed night: the organizer chose the exact draw. */
-  exact = false,
 ): Promise<void> {
   await requireOrganizer(sessionId);
   await requireLive(sessionId);
 
   const wanted = Math.max(1, Math.min(MAX_ROUNDS, Math.floor(roundCount)));
-  await createAllRounds(sessionId, wanted, { exact });
+  await createAllRounds(sessionId, wanted);
 
   revalidatePath(`/s/${sessionId}/play`);
   revalidatePath(`/s/${sessionId}`);
@@ -295,18 +291,15 @@ export async function discardRoundAction(sessionId: string, roundId: string): Pr
  *
  * - **Nothing played yet** — the common case, an arrival at the start of the
  *   night. Everything is discarded and the whole-session planner runs from a
- *   clean slate, so a regular or gender-balanced draw keeps its promise that
- *   you partner everyone once.
- * - **Some rounds played** — the planner cannot help; it solves a whole session
- *   and this one is half spent. Falls back to generating a round at a time,
- *   which reads the history the played rounds created, so partner and sit-out
- *   fairness carry across the join.
+ *   clean slate, so the draw keeps what its format promises.
+ * - **Some rounds played** — the rest is drawn on top of them: the partners,
+ *   opponents, games and rests they used all count. The regular round robin and
+ *   "partner once, face twice" solve what is left together; other formats go a
+ *   round at a time.
  */
 export async function rebuildMatchupsAction(
   sessionId: string,
   roundCount: number,
-  /** As in generateAllRoundsAction; refused once something has been played. */
-  exact = false,
 ): Promise<void> {
   await requireOrganizer(sessionId);
   await requireLive(sessionId);
@@ -340,23 +333,11 @@ export async function rebuildMatchupsAction(
     : [];
 
   const settled = new Set(settledRows.map((r) => r.roundId));
-  const doomed = roundRows.filter((r) => !settled.has(r.id)).map((r) => r.id);
-  const wholeNight = settled.size === 0;
-  // createAllRounds would refuse too, but by then the old draw would be gone.
-  if (exact && !(wholeNight && (await canDrawExact(sessionId, wanted)))) throw new Refusal((await getT())("err.exactGone"));
+  const unplayed = roundRows.filter((r) => !settled.has(r.id)).map((r) => r.id);
 
-  if (doomed.length > 0) {
-    // Matches first: `matches.round_id` is ON DELETE SET NULL, so dropping the
-    // round alone would leave its matches orphaned and still countable.
-    await db.delete(matches).where(inArray(matches.roundId, doomed));
-    await db.delete(rounds).where(inArray(rounds.id, doomed));
-  }
-
-  if (wholeNight) {
-    await createAllRounds(sessionId, wanted, { exact });
-  } else {
-    for (let i = 0; i < wanted; i++) await createNextRound(sessionId);
-  }
+  // Replaced rather than deleted here, so a rebuild that is refused leaves the
+  // night with the rounds it had.
+  await createAllRounds(sessionId, wanted, unplayed);
 
   revalidatePath(`/s/${sessionId}/play`);
   revalidatePath(`/s/${sessionId}`);
