@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import Avatar from "@/components/Avatar";
 import { useT } from "@/lib/i18n/client";
 import type { T } from "@/lib/i18n/translate";
 import type { CurrentRound, RoundPlayer } from "@/lib/sessions/queries";
 import MatchCard from "./MatchCard";
+import { hideScoredEntry, isHideScored } from "@/lib/sessions/hide-scored";
 import { filterSchedule } from "@/lib/sessions/schedule-filter";
 
 /**
@@ -31,6 +32,8 @@ export default function Schedule({
   canScoreMine = false,
   canVoid = false,
   canClear = false,
+  hideCookie,
+  hideSaved,
 }: {
   rounds: CurrentRound[];
   meId?: string;
@@ -42,10 +45,14 @@ export default function Schedule({
   canVoid?: boolean;
   /** The organizer, who may clear a score by entering 0–0. */
   canClear?: boolean;
+  /** Where this player's "Hide scored matches" is kept; null once the session has finished. */
+  hideCookie: string | null;
+  /** What the server read there. */
+  hideSaved: boolean;
 }) {
   const t = useT();
   const [picked, setPicked] = useState<string[]>([]);
-  const [hideScored, setHideScored] = useState(false);
+  const [hideScored, setHideScored] = useHideScored(hideCookie, hideSaved);
 
   const everyone = useMemo(() => rosterOf(rounds), [rounds]);
 
@@ -221,6 +228,36 @@ export default function Schedule({
       ))}
     </div>
   );
+}
+
+/** Nothing to listen for: only the checkbox on this page changes the cookie. */
+const subscribe = () => () => {};
+
+/**
+ * The "Hide scored matches" box, which stays the way you left it for the rest of
+ * the session (lib/sessions/hide-scored.ts).
+ *
+ * `saved` is what the server read, and only serves the first paint. After that
+ * the browser's own cookie counts, because the browser's Back button shows the
+ * page as the server sent it earlier, before the box was checked.
+ */
+function useHideScored(cookie: string | null, saved: boolean) {
+  const kept = useSyncExternalStore(
+    subscribe,
+    () => cookie !== null && isHideScored(document.cookie, cookie),
+    () => saved,
+  );
+
+  // What was tapped on this page. Noted with the cookie it belongs to, so that
+  // it ends with the session: when the night is over, every score shows.
+  const [tapped, setTapped] = useState<{ cookie: string | null; on: boolean }>();
+
+  const set = (on: boolean) => {
+    setTapped({ cookie, on });
+    if (cookie !== null) document.cookie = hideScoredEntry(cookie, on);
+  };
+
+  return [tapped?.cookie === cookie ? tapped.on : kept, set] as const;
 }
 
 /** Everyone who appears anywhere in the schedule, in first-appearance order. */

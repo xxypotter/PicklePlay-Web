@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import LiveRefresh from "@/components/LiveRefresh";
@@ -18,6 +18,7 @@ import { getCurrentPlayer } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { matches, players, playerStats, sessions, signups } from "@/lib/db/schema";
 import { closeStaleSessions } from "@/lib/sessions/auto-close";
+import { hideScoredCookie } from "@/lib/sessions/hide-scored";
 import { getAllRounds, getSessionStandings } from "@/lib/sessions/queries";
 import { bracketFrom, teamRowsFrom } from "@/lib/sessions/team-view";
 import type { DictKey } from "@/lib/i18n/dictionaries/en";
@@ -207,6 +208,10 @@ export default async function SessionPage({
   const canScoreMine = !!me && canScoreMatch(me, session, true);
   const spotsLeft = Math.max(0, session.maxPlayers - playing.length);
 
+  // Read here as well as in the browser, so that Matchups arrives already filtered.
+  const hideCookie = hideScoredCookie(session, me?.id);
+  const hideSaved = hideCookie !== null && (await cookies()).get(hideCookie)?.value === "1";
+
   // A voided match isn't waiting for a score; it has been taken out.
   const unscored = allRounds.flatMap((r) => r.matches).filter((m) => !m.completed && !m.voided).length;
 
@@ -282,6 +287,8 @@ export default async function SessionPage({
             canScoreMine={canScoreMine}
             canVoid={!!me && canVoidMatch(me)}
             canClear={organizer}
+            hideCookie={hideCookie}
+            hideSaved={hideSaved}
           />
         ) : (
           <>

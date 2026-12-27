@@ -994,6 +994,7 @@ export const en = {
   "notes.v23.pin": "You can change your PIN under Me. The sign-in page now asks for your username, and if you've forgotten your PIN it tells you to ask an organizer rather than make a new account.",
   "notes.v23.rankings": "Rankings now list players by the reliability they've earned playing here — a DUPR number typed at signup no longer puts you on the table. Once listed you stay listed until it drops below 50%, and the list is worked out when you open it, so people no longer vanish in batches.",
   "notes.v23.coed": "Coed round robins no longer put two men against two women whenever the draw can avoid it, and you still partner everyone once. Rounds added later follow the same rule.",
+  "notes.v25.hideScored": "Check “Hide scored matches” once and it stays checked for the rest of the session.",
   "notes.v24.opponent": "New format: Partner once, face twice. You partner everyone once and never face the same player more than twice.",
   "notes.v24.regular": "The regular round robin now has one rule: partner with everyone once. Opponents are random.",
   "notes.v24.thanks": "Thank you to Alec (18birdies), who built this format and contributed it to the app's open-source code.",

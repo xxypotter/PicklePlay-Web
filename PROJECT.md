@@ -110,6 +110,10 @@ the code that depends on them, after backup and development validation.
   signups_open). Admin lists players who can't
   sign in (auth/signin-trouble.ts); failed attempts are kept 30 days for real
   usernames. Any path taken from a URL goes through lib/safe-path.ts.
+- v2.5 (2026-12-27): "Hide scored matches" on Matchups stays checked for that
+  player for the rest of the session (sessions/hide-scored.ts: one cookie per
+  session and player, read by app/s/[id]/page.tsx for the first paint and by
+  Schedule.tsx after it). Finished sessions ignore it. PORT §7.
 - A "no" meant for the user is `throw new Refusal(t(...))` (lib/refusal.ts),
   never a plain Error, and is shown through useServerAction. In production
   React hides the message of anything a server action throws and only `digest`
@@ -118,7 +122,9 @@ the code that depends on them, after backup and development validation.
   (`next build`, then `next start`).
 - GitHub runs typecheck, lint, unit tests and the build on every pull request
   and push to main (.github/workflows/checks.yml, no secrets). The dev-database
-  tests are local only: RUN_DEV_INTEGRATION=1.
+  tests are local only: RUN_DEV_INTEGRATION=1. Run auth.integration.test.ts by
+  itself: it counts the accounts created that day, and the other three create
+  test players in the same database.
 - Session lifecycle and score writes: src/lib/sessions/. UI: src/app/s/[id]/.
   Matchups has an optional hide-scored filter, combined with player selection.
 - Planners: src/lib/matchmaking/; whole-session plans versus incremental rounds.

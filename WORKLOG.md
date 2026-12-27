@@ -1,5 +1,29 @@
 # Shared work log
 
+## v2.5: "Hide scored matches" stays checked - Claude, 2026-12-27
+
+Owner request: once a player checks the box during a session, it should stay
+checked for that player for the rest of that session.
+
+- It lived in the page only, so changing tabs, opening a profile or the phone
+  reloading the app cleared it.
+- Now one cookie per session and player (sessions/hide-scored.ts). A cookie
+  because the server can read it: page.tsx sends the list already filtered, with
+  no jump. After the first paint Schedule.tsx reads the browser's own copy,
+  because Back shows the page as it was sent before the box was checked.
+- The next session starts unchecked, and so does another player on the same
+  phone. A finished session always opens with every score showing, and a list
+  left open when the night ends goes back to showing them all.
+- It is kept on the device, so a second device has its own. The player filter
+  above it is still cleared on leaving the page, as before.
+- No migration, no production data touched. Release note in three languages;
+  PORT 7 and the v1.8 amendment, PORT-v2.5, PROJECT.
+- Checks: typecheck, lint and build; 679 unit tests; all 41 dev-database tests.
+  In a browser at phone width on the development server: tabs, a profile, Back,
+  reload, saving a score, a second session, a second player and a visitor on the
+  same browser, and a session ending while its list was open. Tabs, Back, reload
+  and the second session again on a production build. Not tried on an iPhone.
+
 ## Two formats do what their names say, still v2.4 - Claude, 2026-12-26
 
 Owner request: the regular round robin should only make everyone partner with

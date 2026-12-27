@@ -1010,6 +1010,16 @@ being shown a button that refuses them.
 - **Matchup filter**: tap two players' avatars to see only the games they share,
   split into "together" and "against". Intersection, not union — "when are we on
   court together" is the actual question.
+- **Hide scored matches**, the checkbox under that filter, stays checked for the
+  rest of the session once a player checks it (v2.5). Remember it per player and
+  per session, on the device: the next session starts unchecked, and so does the
+  next person to sign in on the same phone. Unchecking forgets it. A finished
+  session always opens with every score showing, because the scores are what
+  people open it for, and a list left open when the night ends goes back to
+  showing them all. The web keeps it in a cookie
+  (`pp_hide_scored_<session>_<player>`, seven days) so that the page arrives
+  already filtered; a native app can use local storage. The player filter above
+  it is not remembered.
 - **Play console** order: who's here → fixed pairs (if that format) → start →
   rounds. Destructive and near-destructive actions are **two-tap** (add a round,
   end session, delete session, drop a player).
@@ -1624,9 +1634,9 @@ Neither a team draw nor DreamBreaker override changes individual game scores or
 adds a personal-rating event. The independent iOS app uses its own data/migrations.
 
 Matchups in every format adds an unchecked-by-default Hide scored matches
-checkbox below the player filter. Checked: hide completed and voided cards,
-remove empty round sections, retain original round numbering/order. Intersect
-with ALL selected players. Unchecked restores the full list subject to player
+checkbox below the player filter (remembered since v2.5, see §7). Checked: hide
+completed and voided cards, remove empty round sections, retain original round
+numbering/order. Intersect with ALL selected players. Unchecked restores the full list subject to player
 selection. Keep the filter state during in-place score refreshes; newly saved
 games disappear and cleared scores reappear. Provide a useful empty-state hint.
 
