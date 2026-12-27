@@ -23,6 +23,11 @@ checked for that player for the rest of that session.
   reload, saving a score, a second session, a second player and a visitor on the
   same browser, and a session ending while its list was open. Tabs, Back, reload
   and the second session again on a production build. Not tried on an iPhone.
+- Released to production 2026-12-27 as cae9175; the tag backup/v2.5-before is the
+  version before it. After it: pages answer, the notes show 2.5 in all three
+  languages, GitHub's own run passed, and as a visitor the live server sends the
+  box checked on an open session and ignores it on a finished one. No open
+  session had a scored game to hide at the time.
 
 ## Two formats do what their names say, still v2.4 - Claude, 2026-12-26
 
