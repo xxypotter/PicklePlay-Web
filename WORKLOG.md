@@ -29,6 +29,12 @@ Owner request: fix the sign-up and sign-in forms, and let the court lists be 1 t
   before any script had run; English and Simplified Chinese; courts created and
   edited with 12, a name and 10, and a list typed into one box. Not tried on an
   iPhone.
+- Released to production 2026-12-27 as 50f04b2; the tag backup/v2.5-forms-before
+  is the version before it. After it: pages answer, GitHub's own run passed, every
+  saved session's courts are unchanged, and both live forms, sent as a visitor
+  with entries that are refused before anything is written, gave back the
+  username, DUPR and reliability with the PIN boxes blank. The court list itself
+  was not opened on the live site, since that needs an organizer's sign-in.
 
 ## Courts are picked from lists, still v2.5 - Claude, 2026-12-27
 
