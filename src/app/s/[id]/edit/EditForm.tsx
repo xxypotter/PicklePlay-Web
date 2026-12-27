@@ -4,9 +4,12 @@ import { useActionState, useState } from "react";
 import type { FormState } from "@/lib/auth/types";
 import { updateSessionAction } from "@/lib/sessions/edit-actions";
 import DateTimeField from "@/components/DateTimeField";
+import CourtsField from "@/components/CourtsField";
 import LocationField, { noteForVenue } from "@/components/LocationField";
 import { useT } from "@/lib/i18n/client";
 import MlpTeamCount from "@/components/mlp/MlpTeamCount";
+import { courtsForFormat } from "@/lib/sessions/courts";
+import { sendSessionForm } from "@/lib/sessions/send-form";
 
 /** Keys only — the labels and descriptions come from the dictionary. */
 const FORMAT_KEYS = ["regular", "opponent", "balanced", "gender", "fixed", "swiss", "mlp", "custom"] as const;
@@ -29,7 +32,7 @@ export interface EditableSession {
 export default function EditForm({ session }: { session: EditableSession }) {
   const t = useT();
   const [state, action, pending] = useActionState(updateSessionAction, {} as FormState);
-  const [courts, setCourts] = useState(session.courtNames.join(", "));
+  const [courts, setCourts] = useState(session.courtNames);
   const [format, setFormat] = useState(session.format);
   const [maxPlayersText, setMaxPlayersText] = useState(String(session.maxPlayers));
   const [location, setLocation] = useState(session.location ?? "");
@@ -44,25 +47,15 @@ export default function EditForm({ session }: { session: EditableSession }) {
 
 
   const maxCourts = maxCourtsFor(format);
-  const courtCount = courts.split(",").map((c) => c.trim()).filter(Boolean).length;
+  const courtCount = courts.length;
   const seatCap = Math.min(maxCourts, Math.max(1, courtCount)) * PLAYERS_PER_COURT;
   const maxPlayers = Number.parseInt(maxPlayersText, 10);
   const maxPlayersValid =
     Number.isInteger(maxPlayers) && maxPlayers >= session.confirmed && maxPlayers <= seatCap;
 
   return (
-    <form
-      action={action}
-      className="flex flex-col gap-5"
-      onSubmit={(e) => {
-        const form = e.currentTarget;
-        const local = (form.elements.namedItem("startsAtLocal") as HTMLInputElement).value;
-        const hidden = form.elements.namedItem("startsAt") as HTMLInputElement;
-        hidden.value = local ? new Date(local).toISOString() : "";
-      }}
-    >
+    <form className="flex flex-col gap-5" autoComplete="off" onSubmit={(e) => sendSessionForm(e, action)}>
       <input type="hidden" name="sessionId" value={session.id} />
-      <input type="hidden" name="startsAt" />
 
       <div>
         <label className="label" htmlFor="title">
@@ -96,20 +89,7 @@ export default function EditForm({ session }: { session: EditableSession }) {
         />
       </div>
 
-      <div>
-        <label className="label" htmlFor="courtNames">
-          {t("form.courts")}
-        </label>
-        <input
-          id="courtNames"
-          name="courtNames"
-          className="field"
-          value={courts}
-          onChange={(e) => setCourts(e.target.value)}
-          required
-        />
-        <p className="hint">{t("form.courtsHint", { max: maxCourts })}</p>
-      </div>
+      <CourtsField courts={courts} format={format} onChange={setCourts} />
 
       <div>
         {format === "mlp" ? <MlpTeamCount courts={courts} players={maxPlayersText} onChange={setMaxPlayersText} /> : null}
@@ -156,10 +136,11 @@ export default function EditForm({ session }: { session: EditableSession }) {
                 type="button"
                 onClick={() => {
                   setFormat(key);
-                  if (key === "mlp" && format !== "mlp") { setCourts("1, 2, 3, 4"); setMaxPlayersText("24"); }
-                  // Swiss needs 4–6 courts and 6–12 pairs; eight pairs is the usual night.
+                  // Mini MLP and Swiss need four courts: add to what is picked, never replace it.
+                  setCourts(courtsForFormat(courts, key));
+                  if (key === "mlp" && format !== "mlp") setMaxPlayersText("24");
+                  // Swiss takes 6–12 pairs; eight pairs is the usual night.
                   if (key === "swiss" && format !== "swiss") {
-                    if (courtCount < 4) setCourts("1, 2, 3, 4");
                     const n = Number.parseInt(maxPlayersText, 10);
                     if (!(n >= 12 && n <= 24)) setMaxPlayersText("16");
                   }

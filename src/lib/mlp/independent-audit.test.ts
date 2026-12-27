@@ -43,6 +43,8 @@ vi.mock("@/lib/i18n/client", () => ({ useT: () => makeT(context.locale) }));
 
 const kinds: GameKind[] = ["women", "men", "mixed1", "mixed2"];
 const labels = ["North", "南场", "Court & A", "001", "Center <5>", "1234567890123456"];
+// v2.5: a court with a name of its own is shown by that name alone.
+const shownLabels = ["North", "南场", "Court & A", "Court 001", "Center <5>", "Court 1234567890123456"];
 const combinations = [4, 5, 6].flatMap(count => [4, 5, 6].map(courts => ({ count, courts })));
 const pairKey = (a: string, b: string) => JSON.stringify([a, b].sort());
 const rosterOf = (teams: Team[]) => teams.flatMap(t => [t.m1, t.w1, t.m2, t.w2]);
@@ -350,7 +352,7 @@ describe("real actions and UI queries with synthetic persistence", () => {
     const displayed = await getAllRounds("audit-session", labels.slice(0, courts)); db.done();
     expect(displayed).toHaveLength(robinWaveCount + 4);
     for (const r of displayed) for (const g of r.matches) {
-      expect(g.courtLabel).toBe(`Court ${labels[g.courtNo! - 1]}`);
+      expect(g.courtLabel).toBe(shownLabels[g.courtNo! - 1]);
       const saved = db.rows<SavedMatch>(matches).find(x => x.id === g.id)!;
       expect([...g.teamA, ...g.teamB].map(p => p.id)).toEqual([saved.a1, saved.a2, saved.b1, saved.b2]);
     }
@@ -380,7 +382,8 @@ describe("real actions and UI queries with synthetic persistence", () => {
 function form(courts: string[], format = "mlp", maxPlayers = 24) {
   const data = new FormData();
   for (const [k, v] of Object.entries({ sessionId: "audit-session", title: "Independent audit", startsAt: "2030-01-01T18:00:00Z",
-    courtNames: courts.join(", "), format, maxPlayers: String(maxPlayers) })) data.set(k, v);
+    format, maxPlayers: String(maxPlayers) })) data.set(k, v);
+  for (const court of courts) data.append("courtNames", court);
   return data;
 }
 function source(courts: number, count: number): CopyableSession {
@@ -392,12 +395,11 @@ describe("court-label, create/edit/copy and UI boundaries", () => {
   it.each(combinations)("copy/create/edit preserve every label and capacity: $count / $courts", async ({ count, courts }) => {
     const original = source(courts, count), snapshot = structuredClone(original);
     const copy = copySourceFrom(original, false);
-    expect(copy.courts.split(", ")).toEqual(labels.slice(0, courts)); expect(copy.maxPlayers).toBe(count * 4);
+    expect(copy.courts).toEqual(labels.slice(0, courts)); expect(copy.maxPlayers).toBe(count * 4);
     expect(original).toEqual(snapshot);
     const db = new MemoryWrites(); context.db = db;
-    const fd = form(copy.courts.split(", "), copy.format, copy.maxPlayers);
-    // Exercise the same comma trimming and blank filtering as the actual form submit.
-    fd.set("courtNames", ` , ${copy.courts}, , `);
+    // Stray spaces around a typed name are dropped, on the server as in the form.
+    const fd = form(copy.courts.map(c => ` ${c} `), copy.format, copy.maxPlayers);
     await expect(createSessionAction({}, fd)).rejects.toThrow(/^redirect:/);
     expect(db.rows<Row>(sessions)[0]).toMatchObject({ courtNames: original.courtNames, courtCount: courts, maxPlayers: count * 4 });
     db.queue(sessions, [{ status: "open" }]); db.queue(signups, [{ count: count * 4 }]);
@@ -449,6 +451,19 @@ describe("court-label, create/edit/copy and UI boundaries", () => {
     expect(db.writes).toHaveLength(0); expect(db.updates).toHaveLength(0);
   });
 
+  it.each([
+    { courts: ["1", " "], error: "err.nameCourt" }, { courts: [], error: "err.nameCourt" },
+    { courts: ["1, 2"], error: "err.courtList" }, { courts: ["1，2"], error: "err.courtList" }, { courts: ["1-2"], error: "err.courtList" },
+    { courts: ["2", "２"], error: "err.courtsDistinct" },
+  ] as const)("v2.5: create and edit refuse the courts $courts, say why, and write nothing", async ({ courts, error }) => {
+    const db = new MemoryWrites(); context.db = db;
+    const said = { error: makeT("en")(error), field: "courtNames" };
+    expect(await createSessionAction({}, form([...courts], "regular", 8))).toEqual(said);
+    db.queue(sessions, [{ status: "open" }]);
+    expect(await updateSessionAction({}, form([...courts], "regular", 8))).toEqual(said); db.done();
+    expect(db.writes).toHaveLength(0); expect(db.updates).toHaveLength(0);
+  });
+
   it("a stale edit whose guarded UPDATE returns no rows reports started", async () => {
     const db = new MemoryWrites(); context.db = db; db.updateResult = [];
     db.queue(sessions, [{ status: "open" }]); db.queue(signups, [{ count: 24 }]);
@@ -468,10 +483,11 @@ describe("court-label, create/edit/copy and UI boundaries", () => {
     const copy = copySourceFrom(source(6, 6), false);
     const create = renderToStaticMarkup(createElement(SessionForm, { roster: [], copy }));
     expect(create).toContain('value="24"'); expect(create).toContain("1234567890123456");
-    expect(create).toContain(t("form.courtsHint", { max: 6 }));
+    expect(create).toContain(`<option value="6" selected="">${t.plural("form.courtCount", 6)}</option>`);
     const edit = renderToStaticMarkup(createElement(EditForm, { session: { id: "audit-session", title: copy.title, location: null,
       startsAtIso: copy.startsAt, courtNames: labels, maxPlayers: 24, format: "mlp", rated: false, notes: null, confirmed: 24 } }));
-    expect(edit).toContain("1234567890123456"); expect(edit).toContain(t("form.courtsHint", { max: 6 }));
+    expect(edit).toContain("1234567890123456");
+    expect(edit).toContain(`<option value="6" selected="">${t.plural("form.courtCount", 6)}</option>`);
     expect(renderToStaticMarkup(createElement(MlpCourtHint, { teams: 4, courts: labels }))).toContain(t("mlp.spareCourtsHint"));
     expect(renderToStaticMarkup(createElement(MlpCourtHint, { teams: 6, courts: labels }))).toBe("");
   });

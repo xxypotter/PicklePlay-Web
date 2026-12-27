@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Avatar from "@/components/Avatar";
 import { useT } from "@/lib/i18n/client";
+import { courtTitle } from "@/lib/sessions/courts";
 import { createManualRoundAction } from "@/lib/sessions/play-actions";
 import { ActionError, useServerAction } from "@/components/useServerAction";
 
@@ -146,7 +147,7 @@ export default function ManualRound({
         {Array.from({ length: courts }, (_, court) => (
           <div key={court} className="rounded-xl border border-[var(--border)] p-2.5">
             <p className="mb-1.5 text-[11px] font-semibold text-[var(--muted)]">
-              {courtNames[court]}
+              {courtTitle(t, courtNames[court])}
             </p>
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
               <Side

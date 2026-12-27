@@ -21,15 +21,15 @@ describe("copySourceFrom", () => {
   });
   it.each([5,6])("preserves %i Mini MLP courts while other formats retain their four-court cap", count => {
     const courtNames=Array.from({length:count},(_,i)=>String(i+1));
-    expect(copySourceFrom({...base,format:"mlp",courtNames,maxPlayers:24},false).courts).toBe(courtNames.join(", "));
-    expect(copySourceFrom({...base,courtNames},false).courts).toBe("1, 2, 3, 4");
+    expect(copySourceFrom({...base,format:"mlp",courtNames,maxPlayers:24},false).courts).toEqual(courtNames);
+    expect(copySourceFrom({...base,courtNames},false).courts).toEqual(["1","2","3","4"]);
   });
   it("carries over the setup exactly", () => {
     expect(copySourceFrom(base, false)).toEqual({
       title: "Sunday Round Robin",
       location: "ERA",
       startsAt: "2026-09-20T23:00:00.000Z",
-      courts: "3, 7",
+      courts: ["3", "7"],
       maxPlayers: 9,
       format: "regular",
       notes: "Bring water",

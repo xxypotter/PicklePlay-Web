@@ -11,6 +11,7 @@
  * awkward to assert through a rendered <head>.
  */
 import type { T } from "@/lib/i18n/translate";
+import { courtsTitle } from "./courts";
 
 export interface ShareableSession {
   title: string;
@@ -45,10 +46,6 @@ export function shareDescription(session: ShareableSession, t: T, locale: string
     return `${head} · ${t("share.finished", { count: session.completedMatches })}`;
   }
 
-  const courts = t.plural("card.courts", session.courtNames.length, {
-    names: session.courtNames.join(", "),
-  });
-
   const left = session.maxPlayers - session.signedUp;
   const places =
     left > 0 ? t.plural("share.spotsLeft", left, { count: left }) : t("share.full");
@@ -56,6 +53,6 @@ export function shareDescription(session: ShareableSession, t: T, locale: string
   return `${head} · ${t("share.spots", {
     count: session.signedUp,
     max: session.maxPlayers,
-    courts,
+    courts: courtsTitle(t, session.courtNames),
   })} · ${places}`;
 }

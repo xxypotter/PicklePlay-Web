@@ -19,6 +19,7 @@ import { requireMutableRoster } from "@/lib/mlp/guards";
 import { detach, occupiedPlaces, promote, resequence } from "./roster";
 import { pairsCarryOver, teamsCarryOver } from "./copy";
 import { loadCopySource } from "./copy-source";
+import { courtProblem, courtsFrom } from "./courts";
 
 const str = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
 const num = (fd: FormData, key: string) => Number(str(fd, key));
@@ -48,27 +49,11 @@ export async function createSessionAction(
     return { error: t("err.pickDateTime"), field: "startsAtLocal" };
   }
 
-  // "3, 4" or "Center, North" — whatever the venue actually calls them.
   const format = str(formData, "format") as Format;
   if (!FORMATS.includes(format)) return { error: t("err.pickFormat"), field: "format" };
-  const maxCourts = maxCourtsFor(format);
-  const courtNames = str(formData, "courtNames")
-    .split(",")
-    .map((c) => c.trim())
-    .filter(Boolean);
-
-  if (courtNames.length === 0) {
-    return { error: t("err.nameCourt"), field: "courtNames" };
-  }
-  if (courtNames.length > maxCourts) {
-    return { error: t("err.maxCourts", { max: maxCourts }), field: "courtNames" };
-  }
-  if (new Set(courtNames.map((c) => c.toLowerCase())).size !== courtNames.length) {
-    return { error: t("err.courtsDistinct"), field: "courtNames" };
-  }
-  if (courtNames.some((c) => c.length > 16)) {
-    return { error: t("err.courtNameLong"), field: "courtNames" };
-  }
+  const courtNames = courtsFrom(formData);
+  const problem = courtProblem(courtNames, maxCourtsFor(format));
+  if (problem) return { error: t(...problem), field: "courtNames" };
 
   const courtCount = courtNames.length;
   const seatCap = courtCount * PLAYERS_PER_COURT;

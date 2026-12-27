@@ -9,6 +9,7 @@ import { redirect } from "next/navigation";
 import type { FormState } from "@/lib/auth/types";
 import { getDb } from "@/lib/db";
 import { sessions, signups } from "@/lib/db/schema";
+import { courtProblem, courtsFrom } from "./courts";
 import { requireOrganizer } from "./guards";
 import { getT } from "@/lib/i18n/server";
 import { validMlpConfig } from "@/lib/mlp/rules";
@@ -61,24 +62,9 @@ export async function updateSessionAction(
 
   const format = str(formData, "format") as Format;
   if (!FORMATS.includes(format)) return { error: t("err.pickFormat"), field: "format" };
-  const maxCourts = maxCourtsFor(format);
-  const courtNames = str(formData, "courtNames")
-    .split(",")
-    .map((c) => c.trim())
-    .filter(Boolean);
-
-  if (courtNames.length === 0) {
-    return { error: t("err.nameCourt"), field: "courtNames" };
-  }
-  if (courtNames.length > maxCourts) {
-    return { error: t("err.maxCourts", { max: maxCourts }), field: "courtNames" };
-  }
-  if (new Set(courtNames.map((c) => c.toLowerCase())).size !== courtNames.length) {
-    return { error: t("err.courtsDistinct"), field: "courtNames" };
-  }
-  if (courtNames.some((c) => c.length > 16)) {
-    return { error: t("err.courtNameLong"), field: "courtNames" };
-  }
+  const courtNames = courtsFrom(formData);
+  const problem = courtProblem(courtNames, maxCourtsFor(format));
+  if (problem) return { error: t(...problem), field: "courtNames" };
 
   const courtCount = courtNames.length;
   const seatCap = courtCount * PLAYERS_PER_COURT;

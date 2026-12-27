@@ -222,17 +222,18 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.9 Swiss rounds", ()
   }, 300000);
 
   it("refuses Swiss sessions outside 4–6 courts and 12–24 players", async () => {
-    const create = async (courts: string, max: string) => {
+    const create = async (courts: number, max: string) => {
       const fd = new FormData();
-      for (const [k, v] of Object.entries({ title: "Swiss form", startsAt: new Date().toISOString(), courtNames: courts, format: "swiss", maxPlayers: max })) fd.set(k, v);
+      for (const [k, v] of Object.entries({ title: "Swiss form", startsAt: new Date().toISOString(), format: "swiss", maxPlayers: max })) fd.set(k, v);
+      for (let n = 1; n <= courts; n++) fd.append("courtNames", String(n));
       try { return await createSessionAction({}, fd); } catch (e) {
         if (e instanceof Redirected) { made.push(e.url.split("/").pop()!); return "created"; }
         throw e;
       }
     };
-    expect(await create("1, 2, 3", "16")).toEqual({ error: t("swiss.error.setup") });
-    expect(await create("1, 2, 3, 4", "10")).toEqual({ error: t("swiss.error.setup") });
-    expect(await create("1, 2, 3, 4, 5, 6, 7", "16")).toMatchObject({ field: "courtNames" });
-    expect(await create("1, 2, 3, 4, 5, 6", "24")).toBe("created");
+    expect(await create(3, "16")).toEqual({ error: t("swiss.error.setup") });
+    expect(await create(4, "10")).toEqual({ error: t("swiss.error.setup") });
+    expect(await create(7, "16")).toMatchObject({ field: "courtNames" });
+    expect(await create(6, "24")).toBe("created");
   }, 60000);
 });

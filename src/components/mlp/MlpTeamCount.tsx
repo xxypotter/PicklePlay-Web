@@ -6,7 +6,7 @@ import MlpCourtHint from "./MlpCourtHint";
 
 /** Team count is persisted as capacity (four players per team). */
 export default function MlpTeamCount({ players, courts, onChange }: {
-  players: string; courts: string; onChange: (players: string) => void;
+  players: string; courts: string[]; onChange: (players: string) => void;
 }) {
   const t = useT();
   return <div className="mb-3">
@@ -18,6 +18,6 @@ export default function MlpTeamCount({ players, courts, onChange }: {
       </option>)}
     </select>
     <p className="hint">{t("mlp.teamCountHint")}</p>
-    <MlpCourtHint teams={Number(players)/4} courts={courts.split(",").map(c=>c.trim()).filter(Boolean)} />
+    <MlpCourtHint teams={Number(players)/4} courts={courts} />
   </div>;
 }

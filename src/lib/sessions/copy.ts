@@ -40,7 +40,7 @@ export interface CopySource {
   location: string;
   /** The source's start, as ISO. The form works out the new date from it. */
   startsAt: string;
-  courts: string;
+  courts: string[];
   maxPlayers: number;
   format: (typeof OFFERED_FORMATS)[number];
   notes: string;
@@ -138,7 +138,7 @@ export function copySourceFrom(
     title: session.title,
     location: session.location ?? "",
     startsAt: session.startsAt.toISOString(),
-    courts: courtNames.join(", "),
+    courts: courtNames,
     /*
      * Clamped to what the form will accept. The cap can legitimately end a
      * night higher than the courts allow — an organizer adding a latecomer

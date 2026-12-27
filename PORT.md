@@ -68,7 +68,8 @@ One row at signup, plus any later self re-seed or admin correction.
 
 ### sessions
 `title`, `location?`, `starts_at`, `court_names` (text array — the *names*, e.g.
-`["3","4"]`, length is the court count), `court_count`, `max_players`, `format`,
+`["3","4"]`, length is the court count; how they are picked and shown is in §7),
+`court_count`, `max_players`, `format`,
 `rated` (false = casual, no rating change), `is_private`, `status`
 (`draft`\|`open`\|`live`\|`closed`), `notes?`, `created_by`. v1.9 adds
 `swiss_seeded` (Swiss: was round 1 seeded by rating).
@@ -1025,6 +1026,20 @@ being shown a button that refuses them.
   end session, delete session, drop a player).
 - **My rating** carries the explanation of the method; **My record** carries no
   rating at all, deliberately.
+- **Courts** on Create and Edit are picked, not typed (v2.5): first how many,
+  offering only what the format can use, then one list per court with 1–20 and
+  "Other name…", which opens a box for a name of up to 16 characters. Raising the
+  number adds the next free court numbers, lowering it drops the last ones.
+  Choosing Mini MLP or Swiss raises it to four and keeps the courts already
+  picked. Say so when a court is picked twice or when a list is typed into one
+  name ("1, 2", "1-3号场", "1 to 3"). A typed "Court 12" or "12号场" is court 12.
+  The line this replaced was split on the English comma only, so "1-3" or
+  "1，2，3" counted as one court and the refusal that followed was about the
+  number of players.
+- **Showing a court**: "Court 3", with the word translated. A name that already
+  has a word in it ("Center court", "中央场") stands alone.
+- **A refused form keeps everything typed into it** (v2.5, Create and Edit). The
+  web lost the title, the date and the rated box whenever the server said no.
 - **Player search** (v1.7) sits above the player picker on Create, on Edit's
   "Add players" and on the play console's "Add someone". Case-, accent- and full-width-insensitive match on any part of
   the name; names starting with the text come first, otherwise alphabetical.

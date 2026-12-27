@@ -4,10 +4,13 @@ import { useActionState, useState } from "react";
 import { createSessionAction } from "@/lib/sessions/actions";
 import type { FormState } from "@/lib/auth/types";
 import DateTimeField from "@/components/DateTimeField";
+import CourtsField from "@/components/CourtsField";
 import LocationField, { noteForVenue } from "@/components/LocationField";
 import { useT } from "@/lib/i18n/client";
 import MlpTeamCount from "@/components/mlp/MlpTeamCount";
 import { pairsCarryOver, teamsCarryOver, type CopySource } from "@/lib/sessions/copy";
+import { courtsForFormat } from "@/lib/sessions/courts";
+import { sendSessionForm } from "@/lib/sessions/send-form";
 import PlayerSearch from "@/components/PlayerSearch";
 import { matchPlayers } from "@/lib/players/search";
 
@@ -40,7 +43,7 @@ export default function SessionForm({
 }) {
   const t = useT();
   const [state, action, pending] = useActionState(createSessionAction, {} as FormState);
-  const [courts, setCourts] = useState(copy?.courts ?? "1, 2");
+  const [courts, setCourts] = useState(copy?.courts ?? ["1", "2"]);
   const [format, setFormat] = useState<string>(copy?.format ?? "regular");
   /*
    * Empty for a new night or a plain copy. Copy with players starts from last
@@ -73,7 +76,7 @@ export default function SessionForm({
   const [maxPlayersText, setMaxPlayersText] = useState(String(copy?.maxPlayers ?? 9));
 
   const maxCourts = maxCourtsFor(format);
-  const courtCount = courts.split(",").map((c) => c.trim()).filter(Boolean).length;
+  const courtCount = courts.length;
   const seatCap = Math.min(maxCourts, Math.max(1, courtCount)) * PLAYERS_PER_COURT;
 
   const maxPlayers = Number.parseInt(maxPlayersText, 10);
@@ -105,17 +108,7 @@ export default function SessionForm({
   const pairsKept = pairsCarryOver(copy?.pairs, format, maxPlayers, invited).length;
 
   return (
-    <form
-      action={action}
-      className="flex flex-col gap-5"
-      onSubmit={(e) => {
-        // The server can't know the phone's timezone, so convert here.
-        const form = e.currentTarget;
-        const local = (form.elements.namedItem("startsAtLocal") as HTMLInputElement).value;
-        const hidden = form.elements.namedItem("startsAt") as HTMLInputElement;
-        hidden.value = local ? new Date(local).toISOString() : "";
-      }}
-    >
+    <form className="flex flex-col gap-5" autoComplete="off" onSubmit={(e) => sendSessionForm(e, action)}>
       <input type="hidden" name="mlpRandomMixed" value={format==="mlp"&&copy?.mlpRandomMixed?"true":"false"} />
       {copy ? (
         <div className="card-tight border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-3">
@@ -153,33 +146,10 @@ export default function SessionForm({
           {t("form.datetime")}
         </label>
         <DateTimeField id="startsAtLocal" name="startsAtLocal" weeklyAfter={copy?.startsAt} />
-        <input type="hidden" name="startsAt" />
         {copy ? <p className="hint">{t("form.copyDateHint")}</p> : null}
       </div>
 
-      <div>
-        <label className="label" htmlFor="courtNames">
-          {t("form.courts")}
-        </label>
-        <input
-          id="courtNames"
-          name="courtNames"
-          className="field"
-          value={courts}
-          onChange={(e) => setCourts(e.target.value)}
-          placeholder={t("form.courtsPlaceholder")}
-          required
-        />
-        <p className="hint">
-          {t("form.courtsHint", { max: maxCourts })}
-          {t("form.courtsSeen")}
-        </p>
-        {courtCount > maxCourts ? (
-          <p className="mt-1 text-sm font-medium text-[var(--danger)]">
-            {t("err.maxCourts", { max: maxCourts })}
-          </p>
-        ) : null}
-      </div>
+      <CourtsField courts={courts} format={format} onChange={setCourts} />
 
       <div>
         {format === "mlp" ? <MlpTeamCount courts={courts} players={maxPlayersText} onChange={setMaxPlayersText} /> : null}
@@ -228,10 +198,11 @@ export default function SessionForm({
                 type="button"
                 onClick={() => {
                   setFormat(key);
-                  if (key === "mlp" && format !== "mlp") { setCourts("1, 2, 3, 4"); setMaxPlayersText("24"); }
-                  // Swiss needs 4–6 courts and 6–12 pairs; eight pairs is the usual night.
+                  // Mini MLP and Swiss need four courts: add to what is picked, never replace it.
+                  setCourts(courtsForFormat(courts, key));
+                  if (key === "mlp" && format !== "mlp") setMaxPlayersText("24");
+                  // Swiss takes 6–12 pairs; eight pairs is the usual night.
                   if (key === "swiss" && format !== "swiss") {
-                    if (courtCount < 4) setCourts("1, 2, 3, 4");
                     const n = Number.parseInt(maxPlayersText, 10);
                     if (!(n >= 12 && n <= 24)) setMaxPlayersText("16");
                   }

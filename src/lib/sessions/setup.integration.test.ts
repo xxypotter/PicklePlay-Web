@@ -54,10 +54,14 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, cl
     const fd = new FormData(); fd.set("matchId", matchId); fd.set("scoreA", String(a)); fd.set("scoreB", String(b));
     return saveScoreAction({}, fd);
   };
-  const create = async (fields: Record<string, string | string[]>) => {
+  /** What the form sends: a list, such as the courts, is one field per item. */
+  const formOf = (fields: Record<string, string | string[]>) => {
     const fd = new FormData();
     for (const [k, v] of Object.entries(fields)) for (const x of [v].flat()) fd.append(k, x);
-    try { await createSessionAction({}, fd); } catch (e) {
+    return fd;
+  };
+  const create = async (fields: Record<string, string | string[]>) => {
+    try { await createSessionAction({}, formOf(fields)); } catch (e) {
       if (e instanceof Redirected) { const id = e.url.split("/").pop()!; made.push(id); return id; }
       throw e;
     }
@@ -122,14 +126,14 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, cl
   }));
 
   it.each([5,6])("creates, edits, copies and redraws Mini MLP with %i courts",async courts=>{
-    const roster=ids.slice(2,18),courtNames=Array.from({length:courts},(_,i)=>String(i+1)).join(", ");
+    const roster=ids.slice(2,18),courtNames=Array.from({length:courts},(_,i)=>String(i+1));
     const fields={title:"Extra courts",startsAt:new Date().toISOString(),courtNames,format:"mlp",maxPlayers:"16"};
     const id=await create({...fields,invite:roster});
     await saveMlpTeamsAction(id,teamsOf(roster));
-    const fd=new FormData();for(const [k,v] of Object.entries({...fields,sessionId:id}))fd.set(k,v);
+    const fd=formOf({...fields,sessionId:id});
     await expect(updateSessionAction({},fd)).rejects.toBeInstanceOf(Redirected);
     const copy=await loadCopySource(actor,id,true);
-    expect(copy!.courts).toBe(courtNames);expect(copy!.teams).toHaveLength(4);
+    expect(copy!.courts).toEqual(courtNames);expect(copy!.teams).toHaveLength(4);
     const copied=await create({...fields,courtNames:copy!.courts,copyFrom:id,invite:copy!.players!});
     expect(await db().select().from(mlpTeams).where(eq(mlpTeams.sessionId,copied))).toHaveLength(4);
     await startSessionAction(id);await createMlpScheduleAction(id);
@@ -139,10 +143,10 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, cl
     expect(await db().select().from(matches).where(eq(matches.sessionId,id))).toHaveLength(24);
     await reopenSessionAction(id);
     for(const action of [createSessionAction,updateSessionAction]) {
-      for(const invalid of [{format:"mlp",courtNames:"1,2,3"},{format:"mlp",courtNames:"1,2,3,4,5,6,7"},
-        {format:"regular",courtNames},{format:"mlp",courtNames:"1,2,3,4,4"},{format:"mlp",maxPlayers:"28"}]) {
-        const bad=new FormData();for(const [k,v] of Object.entries({...fields,sessionId:id,...invalid}))bad.set(k,v);
-        expect((await action({},bad)).error).toBeTruthy();
+      for(const invalid of [{format:"mlp",courtNames:["1","2","3"]},{format:"mlp",courtNames:["1","2","3","4","5","6","7"]},
+        {format:"regular",courtNames},{format:"mlp",courtNames:["1","2","3","4","4"]},{format:"mlp",courtNames:["1","2","3","4",""]},
+        {format:"mlp",courtNames:"1, 2, 3, 4"},{format:"mlp",maxPlayers:"28"}]) {
+        expect((await action({},formOf({...fields,sessionId:id,...invalid}))).error).toBeTruthy();
       }
     }
   },120000);
@@ -184,7 +188,7 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, cl
     expect((await loadCopySource(actor,mlpSource,false))?.mlpRandomMixed).toBe(true);
     expect(copy?.players).toEqual(roster);
     expect(copy?.teams).toHaveLength(4);
-    const base = { title: "Copied", startsAt: new Date().toISOString(), courtNames: "1, 2, 3, 4", format: "mlp", maxPlayers: "16" };
+    const base = { title: "Copied", startsAt: new Date().toISOString(), courtNames: ["1", "2", "3", "4"], format: "mlp", maxPlayers: "16" };
 
     const whole = await create({ ...base, invite: copy!.players!, copyFrom: mlpSource,mlpRandomMixed:String(copy!.mlpRandomMixed) });
     expect((await db().select().from(sessions).where(eq(sessions.id,whole)))[0].mlpRandomMixed).toBe(true);
@@ -207,7 +211,7 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, cl
     }
     const fixedCopy = await loadCopySource(actor, fixedSource, true);
     expect(fixedCopy?.pairs).toHaveLength(5);
-    const paired = await create({ title: "Copied pairs", startsAt: new Date().toISOString(), courtNames: "1, 2", format: "fixed",
+    const paired = await create({ title: "Copied pairs", startsAt: new Date().toISOString(), courtNames: ["1", "2"], format: "fixed",
       maxPlayers: "9", invite: [...fixedCopy!.players!, roster[10]], copyFrom: fixedSource });
     const rows = await db().select().from(signups).where(eq(signups.sessionId, paired));
     const partnerOf = new Map(rows.map((r) => [r.playerId, r.partnerId]));
@@ -234,8 +238,7 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, cl
       { sessionId: id, playerId: ids[7], state: "waitlist", waitlistPos: 2, createdAt: new Date(Date.now() + 11_000) },
       { sessionId: id, playerId: ids[8], state: "waitlist", waitlistPos: 3, createdAt: new Date(Date.now() + 12_000) },
     ]);
-    const fd = new FormData();
-    for (const [k, v] of Object.entries({ sessionId: id, title: "Raised", startsAt: new Date().toISOString(), courtNames: "1, 2", format: "regular", maxPlayers: "6" })) fd.set(k, v);
+    const fd = formOf({ sessionId: id, title: "Raised", startsAt: new Date().toISOString(), courtNames: ["1", "2"], format: "regular", maxPlayers: "6" });
     await expect(updateSessionAction({}, fd)).rejects.toBeInstanceOf(Redirected);
     const rows = await db().select().from(signups).where(eq(signups.sessionId, id));
     const state = new Map(rows.map((r) => [r.playerId, [r.state, r.waitlistPos] as const]));
@@ -268,9 +271,8 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, cl
     await expect(discardRoundAction(id, round.id)).rejects.toThrow(t("err.sessionClosed"));
     expect(await db().select().from(rounds).where(eq(rounds.sessionId, id))).toHaveLength(1);
 
-    const fd = new FormData();
-    for (const [k, v] of Object.entries({ title: "Bad invite", startsAt: new Date().toISOString(), courtNames: "1, 2", format: "regular", maxPlayers: "8" })) fd.set(k, v);
-    fd.append("invite", ids[2]); fd.append("invite", randomUUID());
+    const fd = formOf({ title: "Bad invite", startsAt: new Date().toISOString(), courtNames: ["1", "2"], format: "regular", maxPlayers: "8",
+      invite: [ids[2], randomUUID()] });
     expect(await createSessionAction({}, fd)).toEqual({ error: t("err.inviteUnknown") });
   }, 60000);
 

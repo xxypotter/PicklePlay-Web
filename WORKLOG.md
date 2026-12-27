@@ -1,5 +1,43 @@
 # Shared work log
 
+## Courts are picked from lists, still v2.5 - Claude, 2026-12-27
+
+Owner request, from admin feedback: replace the typed courts line on Create with
+dropdowns, and let the organizer type a name when a court isn't a number.
+
+- Why it confused people: the line was split on the English comma only. "1-3", or
+  "1，2，3" from a Chinese keyboard, counted as one court, and the refusal that
+  followed was about the number of players.
+- Now: how many courts, then one list per court with 1-20 and "Other name…",
+  which opens a box. How many comes first because 52 of the first 56 sessions
+  used courts 1 up to however many they had. Create, Edit and Copy share
+  components/CourtsField.tsx; sessions/courts.ts has the rules the server shares.
+  Each court is its own `courtNames` field.
+- Mini MLP and Swiss still raise the number to four, but add to the courts
+  already picked; they used to replace them with 1-4.
+- A name that has a word in it ("Center court", "中央场") is shown without
+  "Court" in front. A typed "Court 12" or "12号场" is stored as 12, so everyone
+  reads it in their own language and it can't be used next to a 12. A list typed
+  into a name box ("1-3号场", "1 to 3") is refused with a message that says so.
+- Found while testing: after any refusal, Create and Edit lost the title and the
+  date, ticked "Counts toward ratings" again and showed no location while still
+  sending one. React resets a `<form action>` when its action ends. Both forms
+  now send themselves from onSubmit (sessions/send-form.ts) and keep everything.
+- Also found: the browser's Back button refilled the lists on screen without
+  telling React, so the form showed 12 and 13 and would have sent 1 and 2. Both
+  forms now have autocomplete off and open fresh. It is on the form because in
+  WebKit's source a list follows only the form's setting, so on the lists
+  themselves it would have done nothing on an iPhone.
+- An independent review of the code found four more things, all fixed before
+  release: the forms of a list and of "Court 1" above, the setting's place, and
+  that a year typed with five digits made Create do nothing.
+- No migration, no production data touched. Release note in three languages;
+  PORT 7, PORT-v2.5, PROJECT.
+- Checks: typecheck, lint and build; 765 unit tests; all 41 dev-database tests.
+  In a browser on the development database, much of it on a production build:
+  create, refuse, edit, copy and draw; every format switch; Back; three
+  languages; 320, 375 and 1280 wide; light and dark. Not tried on an iPhone.
+
 ## v2.5: "Hide scored matches" stays checked - Claude, 2026-12-27
 
 Owner request: once a player checks the box during a session, it should stay

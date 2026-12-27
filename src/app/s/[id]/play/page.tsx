@@ -12,6 +12,7 @@ import { roundsLeft } from "@/lib/matchmaking/plan";
 import { getAttending } from "@/lib/matchmaking/service";
 import { sortByUsername } from "@/lib/players/sort";
 import { getT } from "@/lib/i18n/server";
+import { courtsTitle } from "@/lib/sessions/courts";
 import { getAllRounds, getSessionStandings } from "@/lib/sessions/queries";
 import { teamStandings, type PlayedMatch } from "@/lib/sessions/medal";
 import { bracketFrom, teamRowsFrom } from "@/lib/sessions/team-view";
@@ -433,7 +434,7 @@ export default async function PlayPage({
 
         <p className="hint">
           {t("play.seats", {
-            names: session.courtNames.join(", "),
+            courts: courtsTitle(t, session.courtNames),
             seats: session.courtNames.length * 4,
           })}
           {attendingCount > session.courtNames.length * 4

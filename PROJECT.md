@@ -114,6 +114,15 @@ the code that depends on them, after backup and development validation.
   player for the rest of the session (sessions/hide-scored.ts: one cookie per
   session and player, read by app/s/[id]/page.tsx for the first paint and by
   Schedule.tsx after it). Finished sessions ignore it. PORT §7.
+- v2.5, continued (same day): courts are picked from lists on Create and Edit
+  (components/CourtsField.tsx; the rules the server shares are in
+  sessions/courts.ts, one `courtNames` field per court). PORT §7.
+- React resets a `<form action={fn}>` when the action finishes, also when it only
+  refused, so uncontrolled boxes go blank. Create and Edit send themselves from
+  onSubmit instead (sessions/send-form.ts). A form whose values React holds also
+  needs `autoComplete="off"`: a browser coming Back refills the screen without
+  telling React, which then sends something else. Put it on the `<form>`; in
+  Safari a `<select>` ignores its own.
 - A "no" meant for the user is `throw new Refusal(t(...))` (lib/refusal.ts),
   never a plain Error, and is shown through useServerAction. In production
   React hides the message of anything a server action throws and only `digest`
@@ -124,7 +133,9 @@ the code that depends on them, after backup and development validation.
   and push to main (.github/workflows/checks.yml, no secrets). The dev-database
   tests are local only: RUN_DEV_INTEGRATION=1. Run auth.integration.test.ts by
   itself: it counts the accounts created that day, and the other three create
-  test players in the same database.
+  test players in the same database. Those three can run side by side, and
+  mlp/workflow (four minutes) in parts with `-t`; keep "backs up" in the same
+  part as "76-game", whose session it checks.
 - Session lifecycle and score writes: src/lib/sessions/. UI: src/app/s/[id]/.
   Matchups has an optional hide-scored filter, combined with player selection.
 - Planners: src/lib/matchmaking/; whole-session plans versus incremental rounds.

@@ -2,6 +2,7 @@ import Link from "next/link";
 import LocalDateTime from "@/components/LocalDateTime";
 import type { DictKey } from "@/lib/i18n/dictionaries/en";
 import { getT } from "@/lib/i18n/server";
+import { courtsTitle } from "@/lib/sessions/courts";
 
 export interface SessionCardData {
   id: string;
@@ -64,9 +65,7 @@ export default async function SessionCard({
         {s.location ? <Row icon="📍">{s.location}</Row> : null}
         <Row icon="🏟">
           {t("card.courtsFormat", {
-            courts: t.plural("card.courts", s.courtNames.length, {
-              names: s.courtNames.join(", "),
-            }),
+            courts: courtsTitle(t, s.courtNames),
             format: t(`format.short.${s.format}` as DictKey),
           })}
         </Row>

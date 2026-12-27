@@ -5,16 +5,12 @@ import { playoffLabel } from "@/lib/swiss/labels";
 import type { PlayoffKind } from "@/lib/swiss/engine";
 import { getT } from "@/lib/i18n/server";
 import type { T } from "@/lib/i18n/translate";
+import { courtTitle } from "./courts";
 
-/**
- * Courts are stored by index; the name comes from the session.
- *
- * The word "Court" is translated, the name isn't — an organizer who called a
- * court "Center" meant that, in any language.
- */
+/** Courts are stored by index; the name comes from the session. */
 export function courtLabel(t: T, courtNames: string[], courtNo: number | null): string {
   if (courtNo === null) return t("session.courtOne");
-  return t("schedule.court", { name: courtNames[courtNo - 1] ?? courtNo });
+  return courtTitle(t, courtNames[courtNo - 1] ?? courtNo);
 }
 
 export interface RoundPlayer {
