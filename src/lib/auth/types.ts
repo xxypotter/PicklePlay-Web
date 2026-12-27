@@ -19,4 +19,12 @@ export interface FormState {
   field?: string;
   /** Confirmation for an action whose success isn't visible on screen. */
   ok?: string;
+  /**
+   * What was typed, except a PIN, for the boxes to start from again. React blanks
+   * a `<form action>` when its action ends, also when it was only refused. Create
+   * and Edit get around that by sending from onSubmit. Sign-up and sign-in must
+   * not: tapped before the page's script has loaded, the browser sends the form
+   * by itself, and without `action` the PIN would be in the address.
+   */
+  typed?: Record<string, string>;
 }

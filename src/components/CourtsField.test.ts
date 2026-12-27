@@ -52,7 +52,7 @@ describe("CourtsField", () => {
     const form = open(["1", "2"]);
     expect(form.count).toEqual({ choices: ["1 court", "2 courts", "3 courts", "4 courts"], chosen: "2 courts" });
     expect(form.courts.map((c) => c.chosen)).toEqual(["Court 1", "Court 2"]);
-    expect(form.courts[0].choices).toEqual([...Array.from({ length: 20 }, (_, i) => `Court ${i + 1}`), "Other name…"]);
+    expect(form.courts[0].choices).toEqual([...Array.from({ length: 10 }, (_, i) => `Court ${i + 1}`), "Other…"]);
     expect(form.sent).toEqual(["1", "2"]);
     expect(form.boxes).toEqual([]);
   });
@@ -69,10 +69,10 @@ describe("CourtsField", () => {
   });
 
   it("opens a saved name in its box, a number past the list too, without taking the keyboard", () => {
-    const form = open(["Center court", "3", "24"]);
-    expect(form.courts.map((c) => c.chosen)).toEqual(["Other name…", "Court 3", "Other name…"]);
-    expect(form.boxes).toEqual(["Center court", "24"]);
-    expect(form.sent).toEqual(["Center court", "3", "24"]);
+    const form = open(["Center court", "10", "11"]);
+    expect(form.courts.map((c) => c.chosen)).toEqual(["Other…", "Court 10", "Other…"]);
+    expect(form.boxes).toEqual(["Center court", "11"]);
+    expect(form.sent).toEqual(["Center court", "10", "11"]);
     expect(form.html.toLowerCase()).not.toContain("autofocus");
   });
 
@@ -87,10 +87,10 @@ describe("CourtsField", () => {
   it("adds or drops courts with the number, and changes only the court that was picked", () => {
     expect(change(["1", "2"], 0, "4")).toEqual(["1", "2", "3", "4"]);
     expect(change(["12", "13", "14"], 0, "1")).toEqual(["12"]);
-    expect(change(["1", "2", "3"], 2, "12")).toEqual(["1", "12", "3"]);
+    expect(change(["1", "2", "3"], 2, "9")).toEqual(["1", "9", "3"]);
   });
 
-  it("waits for a name after Other name…, sends what is typed, and takes a number again", () => {
+  it("waits for a name after Other…, sends what is typed, and takes a number again", () => {
     expect(change(["1", "2"], 2)).toEqual(["1", ""]);
     expect(change(["1", ""], 3, "Center court")).toEqual(["1", "Center court"]);
     expect(change(["1", "Center court"], 2, "7")).toEqual(["1", "7"]);
@@ -98,7 +98,7 @@ describe("CourtsField", () => {
 
   it("speaks Chinese", () => {
     const hans = open(["1", "2"], "regular", "zh-Hans"), hant = open(["1", "2"], "regular", "zh-Hant");
-    expect([hans.count.chosen, hans.courts[1].chosen, hans.courts[0].choices.at(-1)]).toEqual(["2 块场地", "2 号场", "其他名称…"]);
-    expect([hant.count.chosen, hant.courts[1].chosen, hant.courts[0].choices.at(-1)]).toEqual(["2 面場地", "2 號場", "其他名稱…"]);
+    expect([hans.count.chosen, hans.courts[1].chosen, hans.courts[0].choices.at(-1)]).toEqual(["2 块场地", "2 号场", "其他…"]);
+    expect([hant.count.chosen, hant.courts[1].chosen, hant.courts[0].choices.at(-1)]).toEqual(["2 面場地", "2 號場", "其他…"]);
   });
 });

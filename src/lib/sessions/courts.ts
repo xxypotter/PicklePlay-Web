@@ -11,8 +11,8 @@ import type { DictKey } from "@/lib/i18n/dictionaries/en";
 import type { T, Values } from "@/lib/i18n/translate";
 import { minCourtsFor } from "./limits";
 
-/** What the list offers. The largest venue this group uses has 13 courts. */
-export const COURT_NUMBERS = Array.from({ length: 20 }, (_, i) => String(i + 1));
+/** What the list offers. Of the first 56 sessions, one was on higher courts; those are typed. */
+export const COURT_NUMBERS = Array.from({ length: 10 }, (_, i) => String(i + 1));
 export const COURT_NAME_MAX = 16;
 
 /** What people write around court numbers and between them. */

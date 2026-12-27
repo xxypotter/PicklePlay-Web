@@ -1,5 +1,35 @@
 # Shared work log
 
+## Sign-up and sign-in keep what was typed, courts 1-10, still v2.5 - Claude, 2026-12-27
+
+Owner request: fix the sign-up and sign-in forms, and let the court lists be 1 to
+10 plus a typed one.
+
+- Both forms went blank after any refusal, for the same reason as Create: React
+  resets a `<form action>` when its action ends. A taken name cost a new player
+  the whole form, and a wrong PIN also cleared the username.
+- Now the two actions send back what was typed (`typed` in auth/types.ts) and each
+  box starts from it, as the Next.js forms guide advises. A PIN is never sent
+  back; its boxes go blank. The skill list also needed a `key`, because React
+  ignores a changed defaultValue on a list that is already on screen.
+- Not done the way Create does it, from onSubmit without an `action`: tapped
+  before the page's script has loaded, the browser sends the form by itself, and
+  the PIN would be in the address. A test keeps the `action` on both forms.
+- The court lists end at 10, then "Other…", whose box asks for a name or a number.
+  Of the 56 sessions so far 55 used nothing higher; the one on 12 and 13 still
+  opens and saves. Added courts always come from the list, so a third one next to
+  12 and 13 is 1.
+- No migration, no production data touched, no new release note. PORT 7,
+  PORT-v2.5, PROJECT.
+- Checks: typecheck, lint and build; 771 unit tests; all 41 dev-database tests;
+  undoing each fix in turn fails a test. In a browser at phone width on a
+  production build and the development database: sign-in refused twice, then let
+  in without retyping the name; sign-up refused for a taken name with a DUPR and
+  with a level, then for two different PINs, then let through; both forms sent
+  before any script had run; English and Simplified Chinese; courts created and
+  edited with 12, a name and 10, and a list typed into one box. Not tried on an
+  iPhone.
+
 ## Courts are picked from lists, still v2.5 - Claude, 2026-12-27
 
 Owner request, from admin feedback: replace the typed courts line on Create with
@@ -42,8 +72,8 @@ dropdowns, and let the organizer type a name when a court isn't a number.
   in all three languages, GitHub's own run passed, every saved session's courts
   are unchanged and read as before. The new form itself was not opened on the
   live site, since that needs an organizer's sign-in.
-- Open: sign-up and sign-in still empty themselves after a refusal, for the same
-  reason as Create did. Seen on a production build, not changed.
+- Sign-up and sign-in emptied themselves after a refusal for the same reason;
+  fixed later the same day, see the entry above.
 
 ## v2.5: "Hide scored matches" stays checked - Claude, 2026-12-27
 

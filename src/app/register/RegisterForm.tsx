@@ -14,6 +14,7 @@ export default function RegisterForm({ next = "" }: { next?: string }) {
   const [state, action, pending] = useActionState(registerAction, initial);
   const [hasDupr, setHasDupr] = useState(true);
   const [gender, setGender] = useState("male");
+  const typed = state.typed ?? {};
 
   return (
     <form action={action} className="flex flex-col gap-5">
@@ -31,6 +32,7 @@ export default function RegisterForm({ next = "" }: { next?: string }) {
           autoComplete="username"
           spellCheck={false}
           maxLength={20}
+          defaultValue={typed.username}
           required
           autoFocus
         />
@@ -129,6 +131,7 @@ export default function RegisterForm({ next = "" }: { next?: string }) {
                 min={RATING.MIN}
                 max={RATING.MAX}
                 placeholder={t("auth.duprPlaceholder")}
+                defaultValue={typed.dupr}
                 required={hasDupr}
               />
             </div>
@@ -146,6 +149,7 @@ export default function RegisterForm({ next = "" }: { next?: string }) {
                 min={0}
                 max={100}
                 placeholder={t("common.optional")}
+                defaultValue={typed.reliability}
               />
             </div>
           </div>
@@ -163,8 +167,18 @@ export default function RegisterForm({ next = "" }: { next?: string }) {
             the box. Their first night then moved them by up to a full point.
             An empty choice that has to be made is one tap, and it is a real
             answer rather than a default nobody meant.
+
+            The key starts a new list after a refusal: React doesn't apply a
+            changed defaultValue to one that is already on screen.
           */}
-          <select id="skill" name="skill" className="field" defaultValue="" required>
+          <select
+            key={typed.skill}
+            id="skill"
+            name="skill"
+            className="field"
+            defaultValue={typed.skill ?? ""}
+            required
+          >
             <option value="" disabled>
               {t("auth.skillChoose")}
             </option>

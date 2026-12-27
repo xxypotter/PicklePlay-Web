@@ -17,9 +17,8 @@ const OTHER = "__other";
  * How many courts, then which, both picked from lists.
  *
  * The number comes first because it answers most nights by itself: of the
- * first 56 sessions, 52 used courts 1 up to however many they had. A venue that
- * gives out 12 and 13 takes one more pick per court, and a court that isn't a
- * number has "Other name…" at the end of its list.
+ * first 56 sessions, 52 used courts 1 up to however many they had. A court past
+ * 10, or one that has a name, is typed after "Other…" at the end of its list.
  */
 export default function CourtsField({
   courts,

@@ -18,6 +18,10 @@ import { NAME_TAKEN_KEY, normalizeUsername, validateUsername } from "./username"
 
 const str = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
 
+/** What a refused form gets back to fill these boxes with. Never name a PIN box here. */
+const typedIn = (fd: FormData, ...boxes: string[]) =>
+  Object.fromEntries(boxes.map((box) => [box, str(fd, box)]));
+
 /**
  * Postgres unique-violation. The race we care about is two people claiming the
  * same name at once, where the database index is the only real arbiter.
@@ -40,10 +44,13 @@ function isUniqueViolation(error: unknown): boolean {
   return false;
 }
 
-export async function registerAction(
-  _prev: FormState,
-  formData: FormData,
-): Promise<FormState> {
+export async function registerAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const refused = await register(formData);
+  return { ...refused, typed: typedIn(formData, "username", "dupr", "reliability", "skill") };
+}
+
+/** Comes back only with a refusal; a new account is sent on its way signed in. */
+async function register(formData: FormData): Promise<FormState> {
   const t = await getT();
   const refusals = { closed: t("err.signupsClosed"), full: t("err.signupsFull") };
 
@@ -115,6 +122,12 @@ export async function registerAction(
 }
 
 export async function loginAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const refused = await login(formData);
+  return { ...refused, typed: typedIn(formData, "username") };
+}
+
+/** Comes back only with a refusal, like register. */
+async function login(formData: FormData): Promise<FormState> {
   const t = await getT();
   const normalized = normalizeUsername(str(formData, "username"));
   const pin = str(formData, "pin");

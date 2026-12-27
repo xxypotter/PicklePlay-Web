@@ -139,7 +139,7 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v2.3 sign-in: change P
       expect(await reserveLoginAttempt(extras[5].username.toLowerCase(), { groupCheck: false })).toEqual({ ok: true });
       jar.clear();
       const paused = await loginAction({}, form({ username: extras[4].username, pin: "1357" }));
-      expect(paused).toEqual({ error: t("err.signInBusy"), field: "busy" });
+      expect(paused).toEqual({ error: t("err.signInBusy"), field: "busy", typed: { username: extras[4].username } });
 
       // A phone that has signed in as that player before still gets in.
       await createSession(extras[4].id);
@@ -199,7 +199,7 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v2.3 sign-in: change P
     try {
       await setSignupsAction(false);
       expect((await signupState(db())).status).toBe("closed");
-      expect(await signUp(`v23auth_a${tag}`)).toEqual({ error: t("err.signupsClosed") });
+      expect(await signUp(`v23auth_a${tag}`)).toMatchObject({ error: t("err.signupsClosed") });
       expect(await named(`v23auth_a${tag}`)).toBeUndefined();
 
       await setSignupsAction(true);
@@ -208,7 +208,11 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v2.3 sign-in: change P
       expect(made).toMatchObject({ role: "player", gender: "male" });
       expect(await db().select().from(ratingSeeds).where(eq(ratingSeeds.playerId, made.id)))
         .toMatchObject([{ source: "picker", createdBy: made.id }]);
-      expect(await signUp(`V23auth_A${tag}`)).toEqual({ error: t("err.nameTaken"), field: "username" });
+      // Everything typed comes back except the PINs, so only those are typed again.
+      expect(await signUp(`V23auth_A${tag}`)).toEqual({
+        error: t("err.nameTaken"), field: "username", typed: { username: `V23auth_A${tag}`, dupr: "", reliability: "", skill: "beginner" } });
+      expect(await signUp(`v23auth_z${tag}`, { ratingSource: "dupr", dupr: "4.125", reliability: "101" })).toEqual({
+        error: t("err.reliabilityRange"), field: "reliability", typed: { username: `v23auth_z${tag}`, dupr: "4.125", reliability: "101", skill: "beginner" } });
       await expect(signUp(`v23auth_b${tag}`, { next: "//example.com" })).rejects.toThrow(/^redirect:\/$/);
 
       // One place left, three people at once: exactly one gets it.
@@ -221,7 +225,7 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v2.3 sign-in: change P
         { rating: 3, declaredReliability: 0, source: "picker" })));
       expect(race.filter((r) => "playerId" in r)).toHaveLength(1);
       expect(race.filter((r) => "refused" in r && r.refused === "full")).toHaveLength(2);
-      expect(await signUp(`v23auth_g${tag}`)).toEqual({ error: t("err.signupsFull") });
+      expect(await signUp(`v23auth_g${tag}`)).toMatchObject({ error: t("err.signupsFull") });
 
       const log = await db().select({ action: auditLog.action }).from(auditLog).where(and(eq(auditLog.actorId, id), like(auditLog.action, "signups.%")));
       expect(log.map((x) => x.action).sort()).toEqual(["signups.close", "signups.open"]);

@@ -1,7 +1,7 @@
 # Xupr v2.5 — independent iOS app handoff
 
-Read PORT.md §7, "Hide scored matches", "Courts" and "Showing a court". Two
-changes; no migration, no rating, permission or data changes.
+Read PORT.md §7, "Hide scored matches", "Courts", "Showing a court" and "A
+refused form". Three changes; no migration, no rating, permission or data changes.
 
 ## Hide scored matches
 
@@ -16,9 +16,13 @@ changes; no migration, no rating, permission or data changes.
 
 ## Courts are picked from lists
 
-- Create and Edit ask how many courts, then which: one list per court with 1–20
-  and "Other name…" for a court that isn't a number.
+- Create and Edit ask how many courts, then which: one list per court with 1–10
+  and "Other…", which opens a box for a name or a higher number.
 - What is stored has not changed: an array of names, one per court, in order.
-- A refusal leaves the form as it was.
+
+## A refused form keeps what was typed
+
+- Create, Edit, sign-up and sign-in. After a taken name or a wrong PIN, only the
+  PIN is typed again.
 
 Release notes: v2.5 in English, Simplified Chinese and Traditional Chinese.

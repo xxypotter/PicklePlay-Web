@@ -1027,9 +1027,10 @@ being shown a button that refuses them.
 - **My rating** carries the explanation of the method; **My record** carries no
   rating at all, deliberately.
 - **Courts** on Create and Edit are picked, not typed (v2.5): first how many,
-  offering only what the format can use, then one list per court with 1–20 and
-  "Other name…", which opens a box for a name of up to 16 characters. Raising the
-  number adds the next free court numbers, lowering it drops the last ones.
+  offering only what the format can use, then one list per court with 1–10 and
+  "Other…", which opens a box for a name or a higher number, up to 16 characters.
+  Raising the number adds the next free courts from the list, lowering it drops
+  the last ones.
   Choosing Mini MLP or Swiss raises it to four and keeps the courts already
   picked. Say so when a court is picked twice or when a list is typed into one
   name ("1, 2", "1-3号场", "1 to 3"). A typed "Court 12" or "12号场" is court 12.
@@ -1038,8 +1039,9 @@ being shown a button that refuses them.
   number of players.
 - **Showing a court**: "Court 3", with the word translated. A name that already
   has a word in it ("Center court", "中央场") stands alone.
-- **A refused form keeps everything typed into it** (v2.5, Create and Edit). The
-  web lost the title, the date and the rated box whenever the server said no.
+- **A refused form keeps everything typed into it** (v2.5: Create, Edit, sign-up
+  and sign-in). Only a PIN goes blank and is typed again. The web lost most of it
+  whenever the server said no.
 - **Player search** (v1.7) sits above the player picker on Create, on Edit's
   "Add players" and on the play console's "Add someone". Case-, accent- and full-width-insensitive match on any part of
   the name; names starting with the text come first, otherwise alphabetical.

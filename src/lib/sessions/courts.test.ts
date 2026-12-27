@@ -13,7 +13,7 @@ describe("resizeCourts: changing how many courts", () => {
     [["1", "2"], 3, ["1", "2", "3"]],
     [["1", "2"], 4, ["1", "2", "3", "4"]],
     [["1", "2", "3", "4"], 2, ["1", "2"]],
-    [["12", "13"], 3, ["12", "13", "14"]],
+    [["5", "6"], 3, ["5", "6", "7"]],
     [["3", "7"], 4, ["3", "7", "8", "9"]],
     [["Center"], 3, ["Center", "1", "2"]],
     [["5", ""], 3, ["5", "", "6"]],
@@ -24,8 +24,9 @@ describe("resizeCourts: changing how many courts", () => {
   });
 
   it("goes back to the lowest free number after the end of the list", () => {
-    expect(resizeCourts(["1", "20"], 4)).toEqual(["1", "20", "2", "3"]);
-    expect(resizeCourts(["24"], 2)).toEqual(["24", "1"]);
+    expect(resizeCourts(["1", "10"], 4)).toEqual(["1", "10", "2", "3"]);
+    expect(resizeCourts(["9", "10"], 3)).toEqual(["9", "10", "1"]);
+    expect(resizeCourts(["12", "13"], 3)).toEqual(["12", "13", "1"]);
   });
 
   it("never offers the same court twice and never changes the list it was given", () => {
@@ -42,7 +43,8 @@ describe("resizeCourts: changing how many courts", () => {
 
 describe("courtsForFormat: choosing another format", () => {
   it.each([
-    [["12", "13"], "mlp", ["12", "13", "14", "15"]],
+    [["5", "6"], "mlp", ["5", "6", "7", "8"]],
+    [["12", "13"], "mlp", ["12", "13", "1", "2"]],
     [["Center court"], "swiss", ["Center court", "1", "2", "3"]],
     [["1", "2", "3", "4", "5"], "mlp", ["1", "2", "3", "4", "5"]],
     [["12", "13"], "regular", ["12", "13"]],

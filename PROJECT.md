@@ -116,13 +116,19 @@ the code that depends on them, after backup and development validation.
   Schedule.tsx after it). Finished sessions ignore it. PORT §7.
 - v2.5, continued (same day): courts are picked from lists on Create and Edit
   (components/CourtsField.tsx; the rules the server shares are in
-  sessions/courts.ts, one `courtNames` field per court). PORT §7.
+  sessions/courts.ts, one `courtNames` field per court). The lists have 1–10;
+  a higher number or a name is typed after "Other…". PORT §7.
 - React resets a `<form action={fn}>` when the action finishes, also when it only
   refused, so uncontrolled boxes go blank. Create and Edit send themselves from
   onSubmit instead (sessions/send-form.ts). A form whose values React holds also
   needs `autoComplete="off"`: a browser coming Back refills the screen without
   telling React, which then sends something else. Put it on the `<form>`; in
   Safari a `<select>` ignores its own.
+- Sign-up and sign-in must keep their `action`: tapped before the page's script
+  has loaded, a form without one is sent with the PIN in the address. Their
+  actions send back `typed` (auth/types.ts), never a PIN, and each box takes it as
+  its defaultValue. A `<select>` also needs a `key` for that: React ignores a
+  changed defaultValue on one already on screen.
 - A "no" meant for the user is `throw new Refusal(t(...))` (lib/refusal.ts),
   never a plain Error, and is shown through useServerAction. In production
   React hides the message of anything a server action throws and only `digest`

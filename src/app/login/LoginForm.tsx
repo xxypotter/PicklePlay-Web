@@ -27,6 +27,7 @@ export default function LoginForm({ next = "" }: { next?: string }) {
           autoCorrect="off"
           autoComplete="username"
           spellCheck={false}
+          defaultValue={state.typed?.username}
           required
           autoFocus
         />

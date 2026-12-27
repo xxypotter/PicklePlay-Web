@@ -289,8 +289,8 @@ export const en = {
   "form.courtCount": "{count} court",
   "form.courtCount.plural": "{count} courts",
   "form.courtPick": "Court choice {n} of {count}",
-  "form.courtOther": "Other name…",
-  "form.courtName": "Court name",
+  "form.courtOther": "Other…",
+  "form.courtName": "Name or number",
   "form.maxPlayers": "Max players",
   "form.maxPlayersHint":
     "Up to {perCourt} per court, so {total} for {courts} courts. Anyone after that joins the waitlist.",
