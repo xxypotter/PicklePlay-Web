@@ -37,6 +37,13 @@ dropdowns, and let the organizer type a name when a court isn't a number.
   In a browser on the development database, much of it on a production build:
   create, refuse, edit, copy and draw; every format switch; Back; three
   languages; 320, 375 and 1280 wide; light and dark. Not tried on an iPhone.
+- Released to production 2026-12-27 as 6c09b63; the tag backup/v2.5-courts-before
+  is the version before it. After it: pages answer, the notes show the new line
+  in all three languages, GitHub's own run passed, every saved session's courts
+  are unchanged and read as before. The new form itself was not opened on the
+  live site, since that needs an organizer's sign-in.
+- Open: sign-up and sign-in still empty themselves after a refusal, for the same
+  reason as Create did. Seen on a production build, not changed.
 
 ## v2.5: "Hide scored matches" stays checked - Claude, 2026-12-27
 
