@@ -6,13 +6,12 @@ import { updateSessionAction } from "@/lib/sessions/edit-actions";
 import DateTimeField from "@/components/DateTimeField";
 import CourtsField from "@/components/CourtsField";
 import LocationField, { noteForVenue } from "@/components/LocationField";
+import TeamNamesField from "@/components/TeamNamesField";
 import { useT } from "@/lib/i18n/client";
 import MlpTeamCount from "@/components/mlp/MlpTeamCount";
+import { OFFERED_FORMATS } from "@/lib/sessions/copy";
 import { courtsForFormat } from "@/lib/sessions/courts";
 import { sendSessionForm } from "@/lib/sessions/send-form";
-
-/** Keys only — the labels and descriptions come from the dictionary. */
-const FORMAT_KEYS = ["regular", "opponent", "balanced", "gender", "fixed", "swiss", "mlp", "custom"] as const;
 
 import { maxCourtsFor, PLAYERS_PER_COURT } from "@/lib/sessions/limits";
 
@@ -24,6 +23,7 @@ export interface EditableSession {
   courtNames: string[];
   maxPlayers: number;
   format: string;
+  teamNames: string[] | null;
   rated: boolean;
   notes: string | null;
   confirmed: number;
@@ -34,6 +34,7 @@ export default function EditForm({ session }: { session: EditableSession }) {
   const [state, action, pending] = useActionState(updateSessionAction, {} as FormState);
   const [courts, setCourts] = useState(session.courtNames);
   const [format, setFormat] = useState(session.format);
+  const [names, setNames] = useState(session.teamNames ?? []);
   const [maxPlayersText, setMaxPlayersText] = useState(String(session.maxPlayers));
   const [location, setLocation] = useState(session.location ?? "");
   const [notes, setNotes] = useState(session.notes ?? "");
@@ -128,7 +129,7 @@ export default function EditForm({ session }: { session: EditableSession }) {
         <span className="label">{t("form.formatLabel")}</span>
         <input type="hidden" name="format" value={format} />
         <div className="flex flex-col gap-2">
-          {FORMAT_KEYS.map((key) => {
+          {OFFERED_FORMATS.map((key) => {
             const on = key === format;
             return (
               <button
@@ -163,6 +164,8 @@ export default function EditForm({ session }: { session: EditableSession }) {
           })}
         </div>
       </div>
+
+      {format === "versus" ? <TeamNamesField names={names} onChange={setNames} /> : null}
 
       <div>
         <label className="label" htmlFor="notes">

@@ -34,6 +34,7 @@ export default function Schedule({
   canClear = false,
   hideCookie,
   hideSaved,
+  teamNames = null,
 }: {
   rounds: CurrentRound[];
   meId?: string;
@@ -49,6 +50,8 @@ export default function Schedule({
   hideCookie: string | null;
   /** What the server read there. */
   hideSaved: boolean;
+  /** Team vs team: what the two teams are called. The first is always on the left. */
+  teamNames?: readonly [string, string] | null;
 }) {
   const t = useT();
   const [picked, setPicked] = useState<string[]>([]);
@@ -180,7 +183,7 @@ export default function Schedule({
 
               if (canScoreAny || (mine && canScoreMine)) {
                 return (
-                  <MatchCard key={m.id} match={m} meId={meId} canVoid={canVoid} canClear={canClear} highlight={mine} />
+                  <MatchCard key={m.id} match={m} meId={meId} canVoid={canVoid} canClear={canClear} highlight={mine} teamNames={teamNames} />
                 );
               }
 
@@ -199,9 +202,9 @@ export default function Schedule({
                   }`}
                 >
                   <div className="grid min-w-0 flex-1 grid-cols-[1fr_auto_1fr] items-center gap-2">
-                    <Team players={m.teamA} meId={meId} picked={picked} />
+                    <Team name={teamNames?.[0]} players={m.teamA} meId={meId} picked={picked} />
                     <span className="text-xs text-[var(--muted)]">{t("schedule.vs")}</span>
-                    <Team players={m.teamB} meId={meId} picked={picked} align="right" />
+                    <Team name={teamNames?.[1]} players={m.teamB} meId={meId} picked={picked} align="right" />
                   </div>
 
                   <div className="shrink-0 border-l border-[var(--border)] pl-3 text-right">
@@ -300,11 +303,13 @@ function summary(t: T, picked: string[], shown: CurrentRound[], total: number): 
  * the centre "vs" and the names stay on the outside.
  */
 function Team({
+  name,
   players,
   meId,
   picked,
   align = "left",
 }: {
+  name?: string;
   players: RoundPlayer[];
   meId?: string;
   picked: string[];
@@ -313,6 +318,11 @@ function Team({
   const mirrored = align === "right";
   return (
     <div className="flex min-w-0 flex-col gap-1">
+      {name ? (
+        <span className={`truncate text-xs text-[var(--muted)] ${mirrored ? "text-right" : ""}`}>
+          {name}
+        </span>
+      ) : null}
       {players.map((p) => (
         <div
           key={p.id}

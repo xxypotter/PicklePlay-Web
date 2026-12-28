@@ -1,13 +1,13 @@
 "use server";
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin, requireLogin } from "@/lib/auth/permissions";
 import { canSeeSession, canCreatePrivateSession } from "@/lib/auth/policy";
 import type { FormState } from "@/lib/auth/types";
 import { getDb } from "@/lib/db";
-import { mlpTeams, players, rounds, sessions, signups } from "@/lib/db/schema";
+import { matches, mlpTeams, players, rounds, sessions, signups } from "@/lib/db/schema";
 import { requireOrganizer } from "./guards";
 import { getT } from "@/lib/i18n/server";
 import { Refusal } from "@/lib/refusal";
@@ -17,15 +17,14 @@ import { validSwissConfig } from "@/lib/swiss/engine";
 import { inTransaction, lockSession } from "@/lib/db/transaction";
 import { requireMutableRoster } from "@/lib/mlp/guards";
 import { detach, occupiedPlaces, promote, resequence } from "./roster";
-import { pairsCarryOver, teamsCarryOver } from "./copy";
+import { OFFERED_FORMATS, pairsCarryOver, teamsCarryOver, type OfferedFormat } from "./copy";
 import { loadCopySource } from "./copy-source";
 import { courtProblem, courtsFrom } from "./courts";
+import { sidesFrom, teamNamesFrom, teamNamesProblem } from "./versus";
+import type { Side } from "@/lib/matchmaking/generator";
 
 const str = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
 const num = (fd: FormData, key: string) => Number(str(fd, key));
-
-const FORMATS = ["regular", "opponent", "balanced", "gender", "fixed", "custom", "mlp", "swiss"] as const;
-type Format = (typeof FORMATS)[number];
 
 /** Server-side caps; the form mirrors these but is not what enforces them. */
 import { maxCourtsFor, PLAYERS_PER_COURT } from "./limits";
@@ -49,8 +48,8 @@ export async function createSessionAction(
     return { error: t("err.pickDateTime"), field: "startsAtLocal" };
   }
 
-  const format = str(formData, "format") as Format;
-  if (!FORMATS.includes(format)) return { error: t("err.pickFormat"), field: "format" };
+  const format = str(formData, "format") as OfferedFormat;
+  if (!OFFERED_FORMATS.includes(format)) return { error: t("err.pickFormat"), field: "format" };
   const courtNames = courtsFrom(formData);
   const problem = courtProblem(courtNames, maxCourtsFor(format));
   if (problem) return { error: t(...problem), field: "courtNames" };
@@ -71,6 +70,11 @@ export async function createSessionAction(
 
   if (format === "mlp" && !validMlpConfig(courtCount,maxPlayers)) return { error: t("mlp.error.setup") };
   if (format === "swiss" && !validSwissConfig(courtCount,maxPlayers)) return { error: t("swiss.error.setup") };
+
+  const teamNames = format === "versus" ? teamNamesFrom(formData) : null;
+  const badNames = teamNames && teamNamesProblem(teamNames);
+  if (badNames) return { error: t(...badNames), field: "teamNames" };
+  const sides = teamNames ? sidesFrom(formData) : new Map<string, Side>();
 
   /*
    * Players the organizer picked up front are marked in, not merely invited.
@@ -114,6 +118,7 @@ export async function createSessionAction(
         maxPlayers,
         format,
         mlpRandomMixed: format==="mlp" && formData.get("mlpRandomMixed")==="true",
+        teamNames,
         rated: formData.get("rated") !== null,
         /*
          * Checked server-side, not merely hidden in the form. The checkbox is
@@ -138,6 +143,7 @@ export async function createSessionAction(
           state: (i < maxPlayers ? "in" : "waitlist") as "in" | "waitlist",
           waitlistPos: i < maxPlayers ? null : i - maxPlayers + 1,
           addedByOrganizer: true,
+          side: sides.get(playerId) ?? null,
         })),
       );
     }
@@ -257,6 +263,37 @@ export async function setPartnerAction(sessionId:string,playerId:string,partnerI
       await db.update(signups).set({partnerId}).where(and(eq(signups.sessionId,sessionId),eq(signups.playerId,playerId)));
       await db.update(signups).set({partnerId:playerId}).where(and(eq(signups.sessionId,sessionId),eq(signups.playerId,partnerId)));
     }
+  });
+  refreshRoster(sessionId);
+}
+
+/**
+ * Team vs team: put a player on a team.
+ *
+ * Refused once a game has them on the other one. Its result counts for that
+ * team, so moving them would have them playing against their own score.
+ */
+export async function setSideAction(sessionId: string, playerId: string, side: Side): Promise<void> {
+  await requireOrganizer(sessionId);
+  if (side !== 1 && side !== 2) throw new Error("Invalid team");
+  const t = await getT();
+  await inTransaction(async (db) => {
+    await lockSession(db, sessionId);
+    const session = await requireMutableRoster(db, sessionId);
+    if (session.format !== "versus") throw new Refusal(t("err.actionFailed"));
+
+    const [x, y] = side === 1 ? [matches.b1, matches.b2] : [matches.a1, matches.a2];
+    const [against] = await db
+      .select({ id: matches.id })
+      .from(matches)
+      .where(and(eq(matches.sessionId, sessionId), or(eq(x, playerId), eq(y, playerId))))
+      .limit(1);
+    if (against) throw new Refusal(t("err.teamHasGames"));
+
+    await db
+      .update(signups)
+      .set({ side })
+      .where(and(eq(signups.sessionId, sessionId), eq(signups.playerId, playerId)));
   });
   refreshRoster(sessionId);
 }

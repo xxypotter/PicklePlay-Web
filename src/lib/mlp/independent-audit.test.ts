@@ -485,7 +485,7 @@ describe("court-label, create/edit/copy and UI boundaries", () => {
     expect(create).toContain('value="24"'); expect(create).toContain("1234567890123456");
     expect(create).toContain(`<option value="6" selected="">${t.plural("form.courtCount", 6)}</option>`);
     const edit = renderToStaticMarkup(createElement(EditForm, { session: { id: "audit-session", title: copy.title, location: null,
-      startsAtIso: copy.startsAt, courtNames: labels, maxPlayers: 24, format: "mlp", rated: false, notes: null, confirmed: 24 } }));
+      startsAtIso: copy.startsAt, courtNames: labels, maxPlayers: 24, format: "mlp", teamNames: null, rated: false, notes: null, confirmed: 24 } }));
     expect(edit).toContain("1234567890123456");
     expect(edit).toContain(`<option value="6" selected="">${t.plural("form.courtCount", 6)}</option>`);
     expect(renderToStaticMarkup(createElement(MlpCourtHint, { teams: 4, courts: labels }))).toContain(t("mlp.spareCourtsHint"));

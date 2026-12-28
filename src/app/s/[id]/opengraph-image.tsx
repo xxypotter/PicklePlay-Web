@@ -35,6 +35,8 @@ export default async function Image({ params }: { params: Promise<{ id: string }
       courtNames: sessions.courtNames,
       maxPlayers: sessions.maxPlayers,
       status: sessions.status,
+      format: sessions.format,
+      teamNames: sessions.teamNames,
     })
     .from(sessions)
     .where(and(eq(sessions.id, id),eq(sessions.isPrivate,false)))
@@ -44,23 +46,23 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   const t = await getT(null);
   const session = found[0];
 
-  const [[signedUp], [played]] = session
+  const [[signedUp], played] = session
     ? await Promise.all([
         db
           .select({ n: sql<number>`count(*)::int` })
           .from(signups)
           .where(and(eq(signups.sessionId, id), eq(signups.state, "in"))),
         db
-          .select({ n: sql<number>`count(*)::int` })
+          .select({ scoreA: matches.scoreA, scoreB: matches.scoreB })
           .from(matches)
           .where(and(eq(matches.sessionId, id), eq(matches.status, "completed"))),
       ])
-    : [[{ n: 0 }], [{ n: 0 }]];
+    : [[{ n: 0 }], []];
 
   const heading = session?.title ?? t("app.name");
   const detail = session
     ? shareDescription(
-        { ...session, signedUp: signedUp?.n ?? 0, completedMatches: played?.n ?? 0 },
+        { ...session, signedUp: signedUp?.n ?? 0, results: played },
         t,
         locale,
       )
@@ -102,7 +104,21 @@ export default async function Image({ params }: { params: Promise<{ id: string }
           >
             {heading}
           </div>
-          <div style={{ fontSize: 38, color: "#52525b", lineHeight: 1.3 }}>{detail}</div>
+          {/* One box per fact, so a line never breaks inside a score or a time. */}
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              columnGap: 10,
+              fontSize: 38,
+              color: "#52525b",
+              lineHeight: 1.3,
+            }}
+          >
+            {detail.split(" · ").map((fact, i, facts) => (
+              <div key={i}>{i < facts.length - 1 ? `${fact} ·` : fact}</div>
+            ))}
+          </div>
         </div>
 
         <div style={{ display: "flex", height: 12, borderRadius: 6, background: ACCENT }} />

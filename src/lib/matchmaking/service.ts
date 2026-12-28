@@ -12,6 +12,7 @@ import { matches, players, playerStats, rounds, sessions, signups } from "@/lib/
 import { inTransaction, lockSession, type Transaction } from "@/lib/db/transaction";
 import { RATING } from "@/lib/rating/constants";
 import { getT } from "@/lib/i18n/server";
+import type { T } from "@/lib/i18n/translate";
 import { Refusal } from "@/lib/refusal";
 import {
   generateRound,
@@ -23,10 +24,12 @@ import {
   type SessionHistory,
 } from "./generator";
 import { fixedRound } from "./fixed";
+import { teamSizes, versusCourts } from "./plan";
 import { countViolations } from "./gender";
 import { planOpponent } from "./opponent";
 import { planRegular } from "./regular";
 import { planFixedPartnerRounds, planPerfectSchedule } from "./schedule";
+import { planVersus } from "./versus";
 
 const GENERATOR_FORMATS: Format[] = [
   "regular",
@@ -45,10 +48,11 @@ export function toGeneratorFormat(format: string): Format {
 
 /**
  * The formats that promise something about the whole night: partner everyone
- * once (regular), and face nobody more than twice as well ("partner once, face
- * twice", contributed by Alec, v2.4). A round drawn on its own can spend what a
- * later one needs, so these draw however many rounds are wanted together, on
- * top of whatever has been played: a new night, a rebuild and one more round.
+ * once (regular), face nobody more than twice as well ("partner once, face
+ * twice", contributed by Alec, v2.4), or meet everyone on the other team (team
+ * vs team, v2.6). A round drawn on its own can spend what a later one needs, so
+ * these draw however many rounds are wanted together, on top of whatever has
+ * been played: a new night, a rebuild and one more round.
  */
 type NightPlanner = (
   players: GenPlayer[],
@@ -63,6 +67,7 @@ type NightPlanner = (
 const NIGHT_PLANNERS: Partial<Record<string, NightPlanner>> = {
   regular: planRegular,
   opponent: planOpponent,
+  versus: planVersus,
 };
 
 export interface AttendingPlayer extends GenPlayer {
@@ -80,6 +85,7 @@ export async function getAttending(sessionId: string): Promise<AttendingPlayer[]
       rating: playerStats.rating,
       gender: players.gender,
       partnerId: signups.partnerId,
+      side: signups.side,
     })
     .from(signups)
     .innerJoin(players, eq(players.id, signups.playerId))
@@ -98,6 +104,7 @@ export async function getAttending(sessionId: string): Promise<AttendingPlayer[]
     username: r.username,
     gender: r.gender,
     partnerId: r.partnerId,
+    side: r.side,
     // An unrated player still has to be placed somewhere; mid-scale is the
     // least-wrong guess and their first results correct it fast.
     rating: r.rating ?? RATING.DEFAULT_RATING,
@@ -174,6 +181,7 @@ export async function createAllRounds(
 
   const attending = await getAttending(sessionId);
   if (attending.length < 4) throw new Refusal(t("err.needFourPresent"));
+  if (session.format === "versus") requireTeams(t, attending);
 
   const planNight = NIGHT_PLANNERS[session.format];
   if (planNight) {
@@ -282,6 +290,15 @@ function pairsFrom(attending: AttendingPlayer[]): Array<[AttendingPlayer, Attend
   return pairs;
 }
 
+/**
+ * Team vs team needs everyone here on a team and two on each. Somebody without
+ * one is asked about, because leaving them out would go unnoticed.
+ */
+function requireTeams(t: T, attending: AttendingPlayer[]): void {
+  if (attending.some((p) => !p.side)) throw new Refusal(t("versus.needTeam"));
+  if (versusCourts(teamSizes(attending), 1) < 1) throw new Refusal(t("versus.needTwoEach"));
+}
+
 /** What the ordinary client and a transaction have in common. */
 type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
 
@@ -372,6 +389,7 @@ export async function createNextRound(sessionId: string): Promise<void> {
   if (attending.length < 4) {
     throw new Refusal(t("err.needFourPresent"));
   }
+  if (session.format === "versus") requireTeams(t, attending);
 
   const history = await buildSessionHistory(sessionId);
   const planNight = NIGHT_PLANNERS[session.format];

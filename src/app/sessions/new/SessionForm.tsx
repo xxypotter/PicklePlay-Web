@@ -6,16 +6,16 @@ import type { FormState } from "@/lib/auth/types";
 import DateTimeField from "@/components/DateTimeField";
 import CourtsField from "@/components/CourtsField";
 import LocationField, { noteForVenue } from "@/components/LocationField";
+import TeamNamesField from "@/components/TeamNamesField";
 import { useT } from "@/lib/i18n/client";
 import MlpTeamCount from "@/components/mlp/MlpTeamCount";
-import { pairsCarryOver, teamsCarryOver, type CopySource } from "@/lib/sessions/copy";
+import { OFFERED_FORMATS, pairsCarryOver, teamsCarryOver, type CopySource } from "@/lib/sessions/copy";
 import { courtsForFormat } from "@/lib/sessions/courts";
 import { sendSessionForm } from "@/lib/sessions/send-form";
+import { teamNames } from "@/lib/sessions/versus";
+import type { Side } from "@/lib/matchmaking/generator";
 import PlayerSearch from "@/components/PlayerSearch";
 import { matchPlayers } from "@/lib/players/search";
-
-/** Keys only — the labels and descriptions come from the dictionary. */
-const FORMAT_KEYS = ["regular", "opponent", "balanced", "gender", "fixed", "swiss", "mlp", "custom"] as const;
 
 import { maxCourtsFor, PLAYERS_PER_COURT } from "@/lib/sessions/limits";
 
@@ -55,6 +55,12 @@ export default function SessionForm({
     return (copy?.players ?? []).filter((id) => known.has(id));
   });
   const [query, setQuery] = useState("");
+  // Team vs team: the names, who is on which team, and the one being filled.
+  const versus = format === "versus";
+  const [names, setNames] = useState<string[]>(copy?.teamNames ?? []);
+  const [sides, setSides] = useState<Record<string, Side>>(copy?.sides ?? {});
+  const [filling, setFilling] = useState<Side>(1);
+  const shownNames = teamNames(t, names);
   const [location, setLocation] = useState(copy?.location ?? "");
   const [notes, setNotes] = useState(copy?.notes ?? "");
 
@@ -88,10 +94,16 @@ export default function SessionForm({
   const cap = maxPlayersValid ? Math.min(maxPlayers, seatCap) : seatCap;
   const atCap = invited.length >= cap;
 
-  const toggle = (id: string) =>
+  const toggle = (id: string) => {
+    if (versus && sides[id] !== filling) {
+      setSides({ ...sides, [id]: filling });
+      // Picked already: this tap only moves them over from the other team.
+      if (invited.includes(id)) return;
+    }
     setInvited((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : prev.length >= cap ? prev : [...prev, id],
     );
+  };
 
   /* A pick clears the search, ready for the next name — the usual job is
      adding several different people, not several with the same letters. */
@@ -190,7 +202,7 @@ export default function SessionForm({
         <span className="label">{t("form.formatLabel")}</span>
         <input type="hidden" name="format" value={format} />
         <div className="flex flex-col gap-2">
-          {FORMAT_KEYS.map((key) => {
+          {OFFERED_FORMATS.map((key) => {
             const on = key === format;
             return (
               <button
@@ -228,6 +240,8 @@ export default function SessionForm({
         </div>
       </div>
 
+      {versus ? <TeamNamesField names={names} onChange={setNames} /> : null}
+
       <div>
         <label className="label" htmlFor="notes">
           {t("form.notes")}
@@ -249,18 +263,47 @@ export default function SessionForm({
             <span className="label mb-0">
               {t("form.whosPlaying", { count: Math.min(invited.length, cap), max: cap })}
             </span>
-            <button
-              type="button"
-              onClick={() =>
-                setInvited((prev) =>
-                  prev.length > 0 ? [] : roster.slice(0, cap).map((r) => r.id),
-                )
-              }
-              className="text-xs font-semibold text-[var(--accent)] underline"
-            >
-              {invited.length > 0 ? t("form.clearAll") : t("form.selectAll")}
-            </button>
+            {/* Everyone on one team is no use, so team vs team only offers to clear. */}
+            {invited.length > 0 || !versus ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setInvited((prev) =>
+                    prev.length > 0 ? [] : roster.slice(0, cap).map((r) => r.id),
+                  )
+                }
+                className="text-xs font-semibold text-[var(--accent)] underline"
+              >
+                {invited.length > 0 ? t("form.clearAll") : t("form.selectAll")}
+              </button>
+            ) : null}
           </div>
+
+          {versus ? (
+            <div className="mb-3">
+              <p className="hint mb-1.5">{t("form.fillTeam")}</p>
+              <div className="grid grid-cols-2 gap-2">
+                {([1, 2] as const).map((side) => (
+                  <button
+                    key={side}
+                    type="button"
+                    onClick={() => setFilling(side)}
+                    aria-pressed={filling === side}
+                    className={`truncate rounded-xl border px-3 py-2.5 text-sm font-semibold ${
+                      filling === side
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                        : "border-[var(--border)]"
+                    }`}
+                  >
+                    {t("versus.teamCount", {
+                      team: shownNames[side - 1],
+                      count: invited.filter((id) => sides[id] === side).length,
+                    })}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           <div className="mb-2">
             <PlayerSearch
@@ -277,14 +320,16 @@ export default function SessionForm({
 
           <div className="grid grid-cols-2 gap-2">
             {shown.map((p) => {
-              const on = invited.includes(p.id);
+              const picked = invited.includes(p.id);
+              // Team vs team lights up the team being filled, and names the other.
+              const on = picked && (!versus || sides[p.id] === filling);
               return (
                 <button
                   key={p.id}
                   type="button"
                   onClick={() => pick(p.id)}
                   aria-pressed={on}
-                  disabled={!on && atCap}
+                  disabled={!picked && atCap}
                   className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5
                     text-left text-sm transition disabled:opacity-40 ${
                       on
@@ -292,10 +337,17 @@ export default function SessionForm({
                         : "border-[var(--border)] text-[var(--muted)]"
                     }`}
                 >
-                  <span className="truncate">{p.username}</span>
-                  <span className="shrink-0 font-mono text-xs tabular-nums">
-                    {p.rating === null ? "—" : p.rating.toFixed(2)}
-                  </span>
+                  <span className="min-w-0 truncate">{p.username}</span>
+                  {/* In the rating's place, so that switching teams moves no names. */}
+                  {picked && !on ? (
+                    <span className="max-w-1/2 shrink-0 truncate text-xs font-semibold">
+                      {sides[p.id] ? shownNames[sides[p.id] - 1] : t("versus.noTeam")}
+                    </span>
+                  ) : (
+                    <span className="shrink-0 font-mono text-xs tabular-nums">
+                      {p.rating === null ? "—" : p.rating.toFixed(2)}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -304,6 +356,11 @@ export default function SessionForm({
           {invited.map((id) => (
             <input key={id} type="hidden" name="invite" value={id} />
           ))}
+          {versus
+            ? invited
+                .filter((id) => sides[id])
+                .map((id) => <input key={id} type="hidden" name={`side${sides[id]}`} value={id} />)
+            : null}
 
           <p className="hint">
             {invited.length === 0

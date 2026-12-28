@@ -5,16 +5,19 @@
  * place, courts, capacity, format, notes, whether it rates — a new night is a
  * new sign-up. **Copy with players** (v1.7) is for a standing group that plays
  * as it did last week: everyone signed up comes too, in the same order, plus
- * the Mini MLP teams and lineups or the fixed pairs. Never the date: the source
+ * the Mini MLP teams and lineups, the fixed pairs, or who was on which side in
+ * team vs team. Never the date: the source
  * is in the past, so the form moves it to the coming occurrence of the same
  * weekday and time, in the browser (see `nextWeekly`).
  *
  * Pure, so the awkward cases below are tested rather than remembered.
  */
+import type { Side } from "@/lib/matchmaking/generator";
 import { validateTeams } from "@/lib/mlp/rules";
 
-/** The formats the create form offers. Anything else is an old enum value. */
-export const OFFERED_FORMATS = ["regular", "opponent", "balanced", "gender", "fixed", "custom", "mlp", "swiss"] as const;
+/** The formats both forms offer, in this order, and all the server accepts. Anything else is an old enum value. */
+export const OFFERED_FORMATS = ["regular", "opponent", "balanced", "gender", "fixed", "versus", "swiss", "mlp", "custom"] as const;
+export type OfferedFormat = (typeof OFFERED_FORMATS)[number];
 
 import { maxCourtsFor, PLAYERS_PER_COURT } from "./limits";
 export { MAX_COURTS, PLAYERS_PER_COURT } from "./limits";
@@ -22,6 +25,7 @@ const MIN_PLAYERS = 4;
 
 export interface CopyableSession {
   mlpRandomMixed?: boolean;
+  teamNames?: string[] | null;
   title: string;
   location: string | null;
   startsAt: Date;
@@ -36,13 +40,15 @@ export interface CopyableSession {
 /** Plain values, safe to hand from the server page to the client form. */
 export interface CopySource {
   mlpRandomMixed?: boolean;
+  /** Team vs team source: what its two teams were called. */
+  teamNames?: string[];
   title: string;
   location: string;
   /** The source's start, as ISO. The form works out the new date from it. */
   startsAt: string;
   courts: string[];
   maxPlayers: number;
-  format: (typeof OFFERED_FORMATS)[number];
+  format: OfferedFormat;
   notes: string;
   rated: boolean;
   isPrivate: boolean;
@@ -54,6 +60,8 @@ export interface CopySource {
   teams?: CopiedTeam[];
   /** Fixed-partner source: its pairs. */
   pairs?: Array<[string, string]>;
+  /** Team vs team source, copied with players: who was on which team. */
+  sides?: Record<string, Side>;
 }
 
 export interface CopiedTeam {
@@ -152,6 +160,7 @@ export function copySourceFrom(
       : "regular",
     notes: session.notes ?? "",
     ...(session.format==="mlp"?{mlpRandomMixed:session.mlpRandomMixed??false}:{}),
+    ...(session.format === "versus" ? { teamNames: session.teamNames ?? [] } : {}),
     rated: session.rated,
     // Private is the super admin's alone; anyone else's copy is simply public.
     isPrivate: canMakePrivate && session.isPrivate,

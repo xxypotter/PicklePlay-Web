@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import Avatar from "@/components/Avatar";
 import { useT } from "@/lib/i18n/client";
+import type { Side } from "@/lib/matchmaking/generator";
+import { teamSizes, versusCourts } from "@/lib/matchmaking/plan";
 import { courtTitle } from "@/lib/sessions/courts";
 import { createManualRoundAction } from "@/lib/sessions/play-actions";
 import { ActionError, useServerAction } from "@/components/useServerAction";
@@ -15,6 +17,8 @@ export interface ManualPlayer {
   games: number;
   /** Position in the standings, or null before anyone has a result. */
   rank: number | null;
+  /** Team vs team only. */
+  side?: Side | null;
 }
 
 /**
@@ -29,6 +33,10 @@ export interface ManualPlayer {
  * dropdown per seat. Courtside on a phone, eight taps in reading order beats
  * eight select menus — and because the roster arrives in standings order, going
  * straight down the list *is* the placement round.
+ *
+ * In team vs team the left slots are team 1's and the right ones team 2's. A
+ * tap fills the next free slot of that player's own team, so every court is one
+ * team against the other whatever the order.
  */
 export default function ManualRound({
   sessionId,
@@ -36,6 +44,7 @@ export default function ManualRound({
   players,
   nextRoundIndex,
   orderedBy,
+  teams = null,
 }: {
   sessionId: string;
   courtNames: string[];
@@ -43,6 +52,8 @@ export default function ManualRound({
   nextRoundIndex: number;
   /** Which explanation to show above the roster. */
   orderedBy: "teams" | "standings" | "none";
+  /** Team vs team: what the two teams are called. */
+  teams?: readonly [string, string] | null;
 }) {
   const t = useT();
   const { run, pending, error } = useServerAction();
@@ -54,7 +65,9 @@ export default function ManualRound({
    * court to nine players invites a half-filled round that the server then
    * rejects, which is a worse way to learn the rule than not being shown it.
    */
-  const courts = Math.min(courtNames.length, Math.floor(players.length / 4));
+  const courts = teams
+    ? versusCourts(teamSizes(players), courtNames.length)
+    : Math.min(courtNames.length, Math.floor(players.length / 4));
   const seatCount = courts * 4;
 
   const [seats, setSeats] = useState<(string | null)[]>(() =>
@@ -71,10 +84,15 @@ export default function ManualRound({
   if (courts < 1) return null;
 
   const put = (playerId: string) => {
+    const side = teams ? byId.get(playerId)?.side : null;
+    const theirs = (seat: number) => !side || side === (seat % 4 < 2 ? 1 : 2);
     setSeats((prev) => {
       if (prev.includes(playerId)) return prev;
       const next = [...prev];
-      const at = next[active] === null ? active : next.findIndex((s) => s === null);
+      const at =
+        next[active] === null && theirs(active)
+          ? active
+          : next.findIndex((s, seat) => s === null && theirs(seat));
       if (at === -1) return prev;
       next[at] = playerId;
       // Advance to the next gap so a run of taps fills the card in order.
@@ -125,6 +143,36 @@ export default function ManualRound({
     });
   };
 
+  const chip = (p: ManualPlayer) => {
+    const used = placed.has(p.id);
+    return (
+      <button
+        key={p.id}
+        type="button"
+        disabled={used || pending}
+        onClick={() => {
+          put(p.id);
+          setArmed(false);
+        }}
+        className={`flex min-w-0 items-center gap-2 rounded-xl border px-2.5 py-2 text-left
+          ${
+            used
+              ? "border-[var(--border)] opacity-35"
+              : "border-[var(--border)] active:bg-[var(--surface-2)]"
+          }`}
+      >
+        <Avatar username={p.username} avatar={p.avatar} size={26} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm">{p.username}</span>
+          <span className="block text-[10px] text-[var(--muted)]">
+            {p.rank !== null ? `${t("play.manualRank", { rank: p.rank })} · ` : ""}
+            {t("play.manualGames", { count: p.games })}
+          </span>
+        </span>
+      </button>
+    );
+  };
+
   if (!open) {
     return (
       <div className="mt-3 border-t border-[var(--border)] pt-3">
@@ -156,7 +204,8 @@ export default function ManualRound({
                 active={active}
                 byId={byId}
                 onTap={tapSeat}
-                label={t("play.manualTeamA")}
+                label={teams?.[0] ?? t("play.manualTeamA")}
+                named={teams !== null}
                 empty={t("play.manualEmpty")}
               />
               <span className="text-xs text-[var(--muted)]">{t("schedule.vs")}</span>
@@ -166,7 +215,8 @@ export default function ManualRound({
                 active={active}
                 byId={byId}
                 onTap={tapSeat}
-                label={t("play.manualTeamB")}
+                label={teams?.[1] ?? t("play.manualTeamB")}
+                named={teams !== null}
                 empty={t("play.manualEmpty")}
               />
             </div>
@@ -174,44 +224,25 @@ export default function ManualRound({
         ))}
       </div>
 
-      <p className="hint mt-2">
-        {orderedBy === "teams"
-          ? t("play.manualOrderTeams")
-          : orderedBy === "standings"
-            ? t("play.manualOrderStandings")
-            : t("play.manualOrderPlain")}
-      </p>
+      {teams ? null : (
+        <p className="hint mt-2">
+          {orderedBy === "teams"
+            ? t("play.manualOrderTeams")
+            : orderedBy === "standings"
+              ? t("play.manualOrderStandings")
+              : t("play.manualOrderPlain")}
+        </p>
+      )}
 
-      <div className="mt-1 grid grid-cols-2 gap-2">
-        {players.map((p) => {
-          const used = placed.has(p.id);
-          return (
-            <button
-              key={p.id}
-              type="button"
-              disabled={used || pending}
-              onClick={() => {
-                put(p.id);
-                setArmed(false);
-              }}
-              className={`flex min-w-0 items-center gap-2 rounded-xl border px-2.5 py-2 text-left
-                ${
-                  used
-                    ? "border-[var(--border)] opacity-35"
-                    : "border-[var(--border)] active:bg-[var(--surface-2)]"
-                }`}
-            >
-              <Avatar username={p.username} avatar={p.avatar} size={26} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">{p.username}</span>
-                <span className="block text-[10px] text-[var(--muted)]">
-                  {p.rank !== null ? `${t("play.manualRank", { rank: p.rank })} · ` : ""}
-                  {t("play.manualGames", { count: p.games })}
-                </span>
-              </span>
-            </button>
-          );
-        })}
+      {/* In team vs team each team has its own column, under its own slots. */}
+      <div className={`grid grid-cols-2 gap-2 ${teams ? "mt-3 items-start" : "mt-1"}`}>
+        {teams
+          ? ([1, 2] as const).map((side) => (
+              <div key={side} className="grid min-w-0 gap-2">
+                {players.filter((p) => p.side === side).map(chip)}
+              </div>
+            ))
+          : players.map(chip)}
       </div>
 
       {sittingOut.length > 0 && ready ? (
@@ -280,6 +311,7 @@ function Side({
   byId,
   onTap,
   label,
+  named,
   empty,
 }: {
   seats: (string | null)[];
@@ -288,11 +320,13 @@ function Side({
   byId: Map<string, ManualPlayer>;
   onTap: (index: number) => void;
   label: string;
+  /** The label is a team's own name, so it is worth showing. */
+  named: boolean;
   empty: string;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <span className="sr-only">{label}</span>
+      <span className={named ? "truncate text-xs font-semibold" : "sr-only"}>{label}</span>
       {[base, base + 1].map((index) => {
         const id = seats[index];
         const person = id ? byId.get(id) : undefined;

@@ -6,9 +6,13 @@ import {
   planCasualRounds,
   planOpponentRounds,
   planRegularRounds,
+  planVersusRounds,
   rebuildLength,
   seatsFor,
   splitsEvenly,
+  versusComplete,
+  versusGames,
+  type TeamSizes,
 } from "@/lib/matchmaking/plan";
 import {
   addPlayerAction,
@@ -65,7 +69,8 @@ export function GenerateRoundButton({
   roundsSoFar,
   format,
   limit,
-  pairs = Infinity,
+  teams = null,
+  blocked = null,
 }: {
   sessionId: string;
   attendingCount: number;
@@ -74,15 +79,15 @@ export function GenerateRoundButton({
   format: string;
   /** Rounds the format can keep its promise for, on top of what is scheduled. */
   limit: number | null;
-  /** Fixed partners: complete pairs among the players here. Two are needed. */
-  pairs?: number;
+  /** Team vs team: how many are here from each team. */
+  teams?: TeamSizes | null;
+  /** What has to be set up before anything can be drawn, as the text to show. */
+  blocked?: string | null;
 }) {
   const t = useT();
   const { run, pending, error } = useServerAction();
   const [armed, setArmed] = useState(false);
   const tooFew = attendingCount < 4;
-  // Fixed partners plays pairs: four unpaired people are not two teams.
-  const needPairs = format === "fixed" && pairs < 2;
 
   // A round robin has an exact right length; other formats get a rule of
   // thumb. Either way the organizer can override it.
@@ -97,7 +102,9 @@ export function GenerateRoundButton({
   // even when the courts leave the last round short, so the usual even-split
   // arithmetic (which assumes every round full) doesn't apply.
   const whist = plan !== null && "exact" in plan && plan.exact;
-  const suggested = plan?.rounds ?? planCasualRounds(attendingCount, courtCount);
+  const suggested =
+    (teams ? planVersusRounds(teams, courtCount) : plan?.rounds) ??
+    planCasualRounds(attendingCount, courtCount);
 
   // Text, not a number: coercing every keystroke made the box impossible to
   // clear and retype. Until somebody types, it follows the suggestion, which
@@ -112,8 +119,14 @@ export function GenerateRoundButton({
   // Flag this before the night rather than after. An uneven split is
   // arithmetic — no amount of clever scheduling rescues it.
   const whistLength = whist && rounds === plan.rounds;
+  // Teams of different sizes can't all play the same number of games.
+  const lopsided = teams !== null && teams[0] !== teams[1];
   const uneven =
-    !whistLength && roundsValid && seats > 0 && !splitsEvenly(attendingCount, courtCount, rounds);
+    !whistLength &&
+    !lopsided &&
+    roundsValid &&
+    seats > 0 &&
+    !splitsEvenly(attendingCount, courtCount, rounds);
 
   if (tooFew) {
     return (
@@ -139,7 +152,7 @@ export function GenerateRoundButton({
           />
           <button
             type="button"
-            disabled={pending || !roundsValid || needPairs}
+            disabled={pending || !roundsValid || blocked !== null}
             onClick={() => run(() => generateAllRoundsAction(sessionId, rounds), () => setTyped(null))}
             className="btn-primary flex-1 disabled:opacity-40"
           >
@@ -149,13 +162,15 @@ export function GenerateRoundButton({
         <ActionError error={error} />
         <p
           className={`hint ${
-            !roundsValid || needPairs ? "text-[var(--danger)]" : uneven ? "text-[var(--accent)]" : ""
+            !roundsValid || blocked ? "text-[var(--danger)]" : uneven ? "text-[var(--accent)]" : ""
           }`}
         >
-          {needPairs ? (
-            t("play.partnersNeedTwo")
+          {blocked ? (
+            blocked
           ) : !roundsValid ? (
             t("play.rounds.invalid")
+          ) : lopsided ? (
+            t("play.rounds.range", { ...versusGames(teams, courtCount, rounds) }) + t("play.rounds.more")
           ) : whistLength ? (
             rounds > plan.gamesEach
               ? t("play.rounds.whist", { games: plan.gamesEach, byes: rounds - plan.gamesEach })
@@ -168,7 +183,7 @@ export function GenerateRoundButton({
                 high: Math.ceil(gamesEach!),
                 low: Math.floor(gamesEach!),
               })}
-              {plan ? t("play.rounds.unevenFix", { suggested: plan.rounds }) : ""}
+              {plan || teams ? t("play.rounds.unevenFix", { suggested }) : ""}
             </>
           ) : (
             <>
@@ -181,7 +196,9 @@ export function GenerateRoundButton({
                   ? t("play.rounds.twice")
                   : plan && rounds === plan.rounds && plan.fullCoverage
                     ? t("play.rounds.full")
-                    : t("play.rounds.more")}
+                    : teams && versusComplete(teams, courtCount, rounds)
+                      ? t("play.rounds.versusFull")
+                      : t("play.rounds.more")}
             </>
           )}
         </p>
@@ -203,7 +220,7 @@ export function GenerateRoundButton({
     <div className="mt-4">
       <button
         type="button"
-        disabled={pending || needPairs}
+        disabled={pending || blocked !== null}
         onClick={() => {
           if (!armed) {
             setArmed(true);
@@ -226,7 +243,7 @@ export function GenerateRoundButton({
             : t("play.addRound")}
       </button>
       <ActionError error={error} />
-      {needPairs ? <p className="hint text-[var(--danger)]">{t("play.partnersNeedTwo")}</p> : null}
+      {blocked ? <p className="hint text-[var(--danger)]">{blocked}</p> : null}
 
       {armed && !pending ? (
         <>
@@ -268,7 +285,8 @@ export function RebuildMatchupsButton({
   sameSize,
   format,
   limit,
-  pairs = Infinity,
+  teams = null,
+  blocked = null,
 }: {
   sessionId: string;
   attendingCount: number;
@@ -282,12 +300,12 @@ export function RebuildMatchupsButton({
   format: string;
   /** Rounds the format can keep its promise for, on top of the played ones. */
   limit: number | null;
-  pairs?: number;
+  teams?: TeamSizes | null;
+  blocked?: string | null;
 }) {
   const t = useT();
   const { run, pending, error } = useServerAction();
   const [armed, setArmed] = useState(false);
-  const needPairs = format === "fixed" && pairs < 2;
 
   const plan =
     format === "regular" || format === "gender"
@@ -295,7 +313,9 @@ export function RebuildMatchupsButton({
       : format === "opponent"
         ? planOpponentRounds(attendingCount, courtCount)
         : null;
-  const wholeNight = plan?.rounds ?? planCasualRounds(attendingCount, courtCount);
+  const wholeNight =
+    (teams ? planVersusRounds(teams, courtCount) : plan?.rounds) ??
+    planCasualRounds(attendingCount, courtCount);
   const suggested = rebuildLength(wholeNight, playedRounds, unplayedRounds, limit);
 
   const [typed, setTyped] = useState<string | null>(null);
@@ -330,7 +350,7 @@ export function RebuildMatchupsButton({
 
       <button
         type="button"
-        disabled={pending || (armed && !roundsValid) || needPairs}
+        disabled={pending || (armed && !roundsValid) || blocked !== null}
         onClick={() => {
           if (!armed) {
             setArmed(true);
@@ -348,7 +368,7 @@ export function RebuildMatchupsButton({
         {pending ? t("play.building") : armed ? t("play.rebuildConfirm") : t("play.rebuild")}
       </button>
       <ActionError error={error} />
-      {needPairs ? <p className="hint text-[var(--danger)]">{t("play.partnersNeedTwo")}</p> : null}
+      {blocked ? <p className="hint text-[var(--danger)]">{blocked}</p> : null}
 
       {armed && !pending ? (
         <>

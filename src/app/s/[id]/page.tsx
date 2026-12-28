@@ -21,6 +21,7 @@ import { closeStaleSessions } from "@/lib/sessions/auto-close";
 import { hideScoredCookie } from "@/lib/sessions/hide-scored";
 import { getAllRounds, getSessionStandings } from "@/lib/sessions/queries";
 import { bracketFrom, teamRowsFrom } from "@/lib/sessions/team-view";
+import { playedFor, teamNames, teamScore } from "@/lib/sessions/versus";
 import type { DictKey } from "@/lib/i18n/dictionaries/en";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { shareDescription } from "@/lib/sessions/share";
@@ -35,6 +36,7 @@ import ShareLink from "./ShareLink";
 import MedalBracket from "./MedalBracket";
 import Standings from "./Standings";
 import TeamStandings from "./TeamStandings";
+import VersusScore from "./VersusScore";
 import { DeleteSessionButton, EndSessionButton } from "./play/PlayControls";
 
 
@@ -67,6 +69,8 @@ export async function generateMetadata({
       courtNames: sessions.courtNames,
       maxPlayers: sessions.maxPlayers,
       status: sessions.status,
+      format: sessions.format,
+      teamNames: sessions.teamNames,
     })
     .from(sessions)
     .where(eq(sessions.id, id))
@@ -79,13 +83,13 @@ export async function generateMetadata({
   const session = found[0];
   if (!session || session.isPrivate) return { title: `${t("session.title")} · ${t("app.name")}` };
 
-  const [[signedUp], [played]] = await Promise.all([
+  const [[signedUp], played] = await Promise.all([
     db
       .select({ n: sql<number>`count(*)::int` })
       .from(signups)
       .where(and(eq(signups.sessionId, id), eq(signups.state, "in"))),
     db
-      .select({ n: sql<number>`count(*)::int` })
+      .select({ scoreA: matches.scoreA, scoreB: matches.scoreB })
       .from(matches)
       .where(and(eq(matches.sessionId, id), eq(matches.status, "completed"))),
   ]);
@@ -94,7 +98,7 @@ export async function generateMetadata({
     {
       ...session,
       signedUp: signedUp?.n ?? 0,
-      completedMatches: played?.n ?? 0,
+      results: played,
     },
     t,
     locale,
@@ -151,6 +155,7 @@ export default async function SessionPage({
         attended: signups.attended,
         rating: playerStats.rating,
         provisional: playerStats.provisional,
+        side: signups.side,
       })
       .from(signups)
       .innerJoin(players, eq(players.id, signups.playerId))
@@ -223,6 +228,9 @@ export default async function SessionPage({
    */
   const mlp = session.format === "mlp" ? await getMlpData(id) : null;
   const swiss = session.format === "swiss" ? await getSwissView(id, session.swissSeeded) : null;
+  // Team vs team: what the two teams are called.
+  const versus = session.format === "versus" ? teamNames(t, session.teamNames) : null;
+  const completed = allRounds.flatMap((r) => r.matches).filter((m) => m.completed);
   const isFixed = session.format === "fixed";
   const teamRows = isFixed
     ? teamRowsFrom(allRounds, new Map(standings.map((r) => [r.playerId, r.ratingDelta])))
@@ -276,7 +284,24 @@ export default async function SessionPage({
             ) : isFixed ? (
               <TeamStandings rows={teamRows} meId={me?.id} locale={me?.locale} />
             ) : (
-              <Standings rows={standings} meId={me?.id} backHere={backHere} locale={me?.locale} />
+              <>
+                {versus ? (
+                  <VersusScore
+                    rounds={allRounds}
+                    names={versus}
+                    mySide={mine?.side}
+                    finished={session.status === "closed"}
+                    locale={me?.locale}
+                  />
+                ) : null}
+                <Standings
+                  rows={standings}
+                  meId={me?.id}
+                  backHere={backHere}
+                  locale={me?.locale}
+                  teamOf={versus ? playedFor(allRounds, versus) : undefined}
+                />
+              </>
             )}
           </>
         ) : active === "schedule" ? (
@@ -289,6 +314,7 @@ export default async function SessionPage({
             canClear={organizer}
             hideCookie={hideCookie}
             hideSaved={hideSaved}
+            teamNames={versus}
           />
         ) : (
           <>
@@ -310,6 +336,11 @@ export default async function SessionPage({
                 <InfoRow icon="🎾" label={t("session.format")}>
                   {t(`format.${session.format}` as DictKey)}
                 </InfoRow>
+                {versus && completed.length > 0 ? (
+                  <InfoRow icon="🏆" label={t("session.score")}>
+                    <span className="font-semibold">{teamScore(t, versus, completed)}</span>
+                  </InfoRow>
+                ) : null}
                 <InfoRow icon="👥" label={t("session.signedUp")}>
                   <span className="font-semibold text-[var(--accent)]">
                     {playing.length}/{session.maxPlayers}
@@ -369,12 +400,30 @@ export default async function SessionPage({
               <ShareLink url={`${proto}://${host}/s/${id}`} title={session.title} />
             </div>
 
-            <Roster
-              title={t("session.playing", { count: playing.length })}
-              rows={confirmed}
-              empty={t("session.roster.empty")}
-              backHere={backHere}
-            />
+            {versus && confirmed.length > 0 ? (
+              ([1, 2, null] as const).map((side) => {
+                const team = confirmed.filter((r) => r.side === side);
+                return team.length > 0 ? (
+                  <Roster
+                    key={side}
+                    title={t("versus.teamCount", {
+                      team: side ? versus[side - 1] : t("versus.noTeam"),
+                      count: team.filter((r) => r.attended).length,
+                    })}
+                    rows={team}
+                    empty=""
+                    backHere={backHere}
+                  />
+                ) : null;
+              })
+            ) : (
+              <Roster
+                title={t("session.playing", { count: playing.length })}
+                rows={confirmed}
+                empty={t("session.roster.empty")}
+                backHere={backHere}
+              />
+            )}
             {waiting.length > 0 ? (
               <Roster
                 title={t("session.waitlist", { count: waiting.length })}

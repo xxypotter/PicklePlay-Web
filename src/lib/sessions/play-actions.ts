@@ -293,9 +293,9 @@ export async function discardRoundAction(sessionId: string, roundId: string): Pr
  *   night. Everything is discarded and the whole-session planner runs from a
  *   clean slate, so the draw keeps what its format promises.
  * - **Some rounds played** — the rest is drawn on top of them: the partners,
- *   opponents, games and rests they used all count. The regular round robin and
- *   "partner once, face twice" solve what is left together; other formats go a
- *   round at a time.
+ *   opponents, games and rests they used all count. The regular round robin,
+ *   "partner once, face twice" and team vs team solve what is left together;
+ *   other formats go a round at a time.
  */
 export async function rebuildMatchupsAction(
   sessionId: string,
@@ -449,7 +449,7 @@ export async function createManualRoundAction(
   const db = getDb();
 
   const found = await db
-    .select({ courtCount: sessions.courtCount })
+    .select({ courtCount: sessions.courtCount, format: sessions.format })
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
@@ -462,8 +462,13 @@ export async function createManualRoundAction(
    * out, or belongs to another session entirely — which is precisely what a
    * shape check cannot catch.
    */
-  const present = new Set((await getAttending(sessionId)).map((p) => p.id));
-  const checked = checkManualRound(pairings, found[0].courtCount, present);
+  const attending = await getAttending(sessionId);
+  const checked = checkManualRound(
+    pairings,
+    found[0].courtCount,
+    new Set(attending.map((p) => p.id)),
+    found[0].format === "versus" ? new Map(attending.map((p) => [p.id, p.side])) : undefined,
+  );
   if (!checked.ok) throw new Refusal(t(checked.error, checked.values));
 
   await appendRound(sessionId, "robin", checked.pairings);

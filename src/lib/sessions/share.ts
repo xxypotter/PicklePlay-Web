@@ -12,6 +12,7 @@
  */
 import type { T } from "@/lib/i18n/translate";
 import { courtsTitle } from "./courts";
+import { teamNames, teamScore } from "./versus";
 
 export interface ShareableSession {
   title: string;
@@ -21,8 +22,20 @@ export interface ShareableSession {
   maxPlayers: number;
   status: string;
   signedUp: number;
-  completedMatches: number;
+  /** Every game with a score. */
+  results: ReadonlyArray<{ scoreA: number | null; scoreB: number | null }>;
+  format: string;
+  /** Team vs team: what its two teams are called. */
+  teamNames: string[] | null;
 }
+
+/**
+ * Where the club plays. The app's own pages show the reader's time, but only
+ * once they run in the reader's browser; a chat app reads a link the way the
+ * server sends it, and the server's clock is UTC. That put every link six hours
+ * late, and most evenings on the wrong day (fixed in v2.6).
+ */
+const CLUB_TIME_ZONE = "America/Chicago";
 
 /**
  * The one-line description under a shared link's title.
@@ -37,13 +50,17 @@ export function shareDescription(session: ShareableSession, t: T, locale: string
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
+    timeZone: CLUB_TIME_ZONE,
   }).format(session.startsAt);
 
   const where = session.location?.trim();
   const head = where ? t("share.summary", { when, where }) : when;
 
   if (session.status === "closed") {
-    return `${head} · ${t("share.finished", { count: session.completedMatches })}`;
+    // For two teams the news is who won, not how many games it took.
+    return session.format === "versus" && session.results.length > 0
+      ? `${head} · ${t("card.finished")} · ${teamScore(t, teamNames(t, session.teamNames), session.results)}`
+      : `${head} · ${t("share.finished", { count: session.results.length })}`;
   }
 
   const left = session.maxPlayers - session.signedUp;

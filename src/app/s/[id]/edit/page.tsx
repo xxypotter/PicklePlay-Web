@@ -87,6 +87,7 @@ export default async function EditSessionPage({
                 courtNames: session.courtNames,
                 maxPlayers: session.maxPlayers,
                 format: session.format,
+                teamNames: session.teamNames,
                 rated: session.rated,
                 notes: session.notes,
                 confirmed,

@@ -19,6 +19,11 @@ describe("copySourceFrom", () => {
     expect(copySourceFrom({...base,format:"mlp"},false).mlpRandomMixed).toBe(false);
     expect(copySourceFrom({...base,mlpRandomMixed:true},false).mlpRandomMixed).toBeUndefined();
   });
+  it("carries the two team names of team vs team, and only of that", () => {
+    expect(copySourceFrom({ ...base, format: "versus", teamNames: ["Red", "Blue"] }, false).teamNames).toEqual(["Red", "Blue"]);
+    expect(copySourceFrom({ ...base, format: "versus", teamNames: null }, false).teamNames).toEqual([]);
+    expect(copySourceFrom({ ...base, teamNames: ["Red", "Blue"] }, false).teamNames).toBeUndefined();
+  });
   it.each([5,6])("preserves %i Mini MLP courts while other formats retain their four-court cap", count => {
     const courtNames=Array.from({length:count},(_,i)=>String(i+1));
     expect(copySourceFrom({...base,format:"mlp",courtNames,maxPlayers:24},false).courts).toEqual(courtNames);

@@ -50,6 +50,7 @@ export default function MatchCard({
   canVoid = false,
   canClear = false,
   highlight = false,
+  teamNames = null,
 }: {
   match: MatchCardData;
   meId?: string;
@@ -57,6 +58,8 @@ export default function MatchCard({
   /** The organizer: 0–0 on a scored match clears it back to unplayed. */
   canClear?: boolean;
   highlight?: boolean;
+  /** Team vs team: what the two teams are called, team A's first. */
+  teamNames?: readonly [string, string] | null;
 }) {
   const t = useT();
   const [state, action, pending] = useActionState(saveScoreAction, {} as FormState);
@@ -154,6 +157,7 @@ export default function MatchCard({
         {sides.map((side) => (
           <Side
             key={side.key}
+            team={teamNames?.[side.key === "A" ? 0 : 1]}
             players={side.players}
             meId={meId}
             value={side.value}
@@ -211,6 +215,7 @@ export default function MatchCard({
 }
 
 function Side({
+  team,
   players,
   meId,
   value,
@@ -219,6 +224,7 @@ function Side({
   highlight,
   t,
 }: {
+  team?: string;
   players: RoundPlayer[];
   meId?: string;
   value: string;
@@ -242,6 +248,7 @@ function Side({
         not grow.
       */}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
+        {team ? <span className="truncate text-xs text-[var(--muted)]">{team}</span> : null}
         {players.map((p) => (
           <div key={p.id} className="flex min-w-0 items-center gap-1.5">
             <Avatar username={p.username} avatar={p.avatar} size={20} />

@@ -23,7 +23,11 @@ export interface GenPlayer {
    * face twice" only uses it to choose between seatings that are equally good.
    */
   gender?: Gender;
+  /** Team vs team only: which of the two teams. */
+  side?: Side | null;
 }
+
+export type Side = 1 | 2;
 
 export interface Court {
   courtNo: number;

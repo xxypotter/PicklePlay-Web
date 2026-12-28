@@ -9,7 +9,9 @@ import { redirect } from "next/navigation";
 import type { FormState } from "@/lib/auth/types";
 import { getDb } from "@/lib/db";
 import { sessions, signups } from "@/lib/db/schema";
+import { OFFERED_FORMATS, type OfferedFormat } from "./copy";
 import { courtProblem, courtsFrom } from "./courts";
+import { teamNamesFrom, teamNamesProblem } from "./versus";
 import { requireOrganizer } from "./guards";
 import { getT } from "@/lib/i18n/server";
 import { validMlpConfig } from "@/lib/mlp/rules";
@@ -18,8 +20,6 @@ import { validSwissConfig } from "@/lib/swiss/engine";
 const str = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
 
 import { maxCourtsFor, PLAYERS_PER_COURT } from "./limits";
-const FORMATS = ["regular", "opponent", "balanced", "gender", "fixed", "custom", "mlp", "swiss"] as const;
-type Format = (typeof FORMATS)[number];
 
 /**
  * Change a session's details — only while it hasn't started.
@@ -60,8 +60,8 @@ export async function updateSessionAction(
     return { error: t("err.pickDateTime"), field: "startsAtLocal" };
   }
 
-  const format = str(formData, "format") as Format;
-  if (!FORMATS.includes(format)) return { error: t("err.pickFormat"), field: "format" };
+  const format = str(formData, "format") as OfferedFormat;
+  if (!OFFERED_FORMATS.includes(format)) return { error: t("err.pickFormat"), field: "format" };
   const courtNames = courtsFrom(formData);
   const problem = courtProblem(courtNames, maxCourtsFor(format));
   if (problem) return { error: t(...problem), field: "courtNames" };
@@ -96,6 +96,10 @@ export async function updateSessionAction(
   if (format === "mlp" && !validMlpConfig(courtCount,maxPlayers)) return { error: t("mlp.error.setup") };
   if (format === "swiss" && !validSwissConfig(courtCount,maxPlayers)) return { error: t("swiss.error.setup") };
 
+  const teamNames = format === "versus" ? teamNamesFrom(formData) : null;
+  const badNames = teamNames && teamNamesProblem(teamNames);
+  if (badNames) return { error: t(...badNames), field: "teamNames" };
+
   /*
    * Under the session lock, like every other roster write: raising the cap
    * frees places, and the people waiting for them should get them now rather
@@ -114,6 +118,7 @@ export async function updateSessionAction(
         courtCount,
         maxPlayers,
         format,
+        teamNames,
         rated: formData.get("rated") !== null,
         notes: str(formData, "notes") || null,
       })

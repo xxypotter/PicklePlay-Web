@@ -69,6 +69,7 @@ export const formatEnum = pgEnum("session_format", [
   "mlp",
   "swiss",
   "opponent",
+  "versus",
 ]);
 
 // ---------------------------------------------------------------------------
@@ -188,6 +189,11 @@ export const sessions = pgTable(
     mlpRandomMixed: boolean("mlp_random_mixed").notNull().default(false),
     /** Swiss only: whether round 1 was seeded by pair rating (else random). */
     swissSeeded: boolean("swiss_seeded").notNull().default(false),
+    /**
+     * Team vs team only: what the two teams are called, team 1 first. A blank one
+     * shows as "Team 1" or "Team 2" in the reader's own language.
+     */
+    teamNames: text("team_names").array(),
     /** False for a casual night that shouldn't touch anyone's rating. */
     rated: boolean("rated").notNull().default(true),
     /**
@@ -241,6 +247,8 @@ export const signups = pgTable(
      * other; the actions that set it always write the pair together.
      */
     partnerId: uuid("partner_id").references(() => players.id, { onDelete: "set null" }),
+    /** Team vs team only: 1 or 2, or null until the organizer has picked. */
+    side: integer("side").$type<1 | 2>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("signups_session_player_idx").on(t.sessionId, t.playerId)],
@@ -312,6 +320,7 @@ export const matches = pgTable(
     /** women | men | mixed1 | mixed2; null for every older format. */
     mlpGame: text("mlp_game"),
 
+    /** In team vs team, a1 and a2 are always from team 1 and b1 and b2 from team 2. */
     a1: uuid("a1").notNull().references(() => players.id),
     a2: uuid("a2").notNull().references(() => players.id),
     b1: uuid("b1").notNull().references(() => players.id),

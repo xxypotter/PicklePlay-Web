@@ -9,8 +9,8 @@ import { makeT } from "@/lib/i18n/translate";
 import type { Actor } from "@/lib/auth/policy";
 import { createMlpScheduleAction, saveMlpTeamsAction } from "@/lib/mlp/actions";
 import type { TeamInput } from "@/lib/mlp/rules";
-import { discardRoundAction, generateAllRoundsAction, generateRoundAction, rebuildMatchupsAction, reopenSessionAction, saveScoreAction, startSessionAction } from "./play-actions";
-import { createSessionAction, setPartnerAction } from "./actions";
+import { createManualRoundAction, discardRoundAction, generateAllRoundsAction, generateRoundAction, rebuildMatchupsAction, reopenSessionAction, saveScoreAction, startSessionAction } from "./play-actions";
+import { addPlayerAction, createSessionAction, setAttendanceAction, setPartnerAction, setSideAction } from "./actions";
 import { updateSessionAction } from "./edit-actions";
 import { loadCopySource } from "./copy-source";
 import { closeStaleSessions } from "./auto-close";
@@ -398,6 +398,78 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, cl
     await expect(rebuildMatchupsAction(id, 3)).rejects.toThrow(t("err.needFourPresent"));
     await unchanged();
   }, 60000);
+
+  /** Team 1's two are always stored first, so this is every game as [team 1's pair, team 2's pair]. */
+  const pairsIn = async (id: string) =>
+    (await db().select().from(matches).where(eq(matches.sessionId, id))).map((m) => [[m.a1, m.a2], [m.b1, m.b2]]);
+  const sidesIn = async (id: string) =>
+    new Map((await db().select().from(signups).where(eq(signups.sessionId, id))).map((s) => [s.playerId, s.side]));
+
+  it("team vs team: from the create form to the last round, always one team against the other", async () => {
+    const [red, blue, sub] = [ids.slice(0, 8), ids.slice(8, 16), ids[16]];
+    const fields = { title: "Red vs Blue", startsAt: new Date().toISOString(), courtNames: ["1", "2", "3", "4"], maxPlayers: "16" };
+    const teams = { format: "versus", teamNames: ["Red", " Blue "], invite: [...red, ...blue], side1: red, side2: blue };
+    expect((await createSessionAction({}, formOf({ ...fields, ...teams, teamNames: ["Red", "red"] }))).error).toBe(t("err.teamNamesSame"));
+    const id = await create({ ...fields, ...teams });
+    expect((await db().select().from(sessions).where(eq(sessions.id, id)))[0].teamNames).toEqual(["Red", "Blue"]);
+    const chosen = await sidesIn(id);
+    expect(red.every((p) => chosen.get(p) === 1) && blue.every((p) => chosen.get(p) === 2)).toBe(true);
+
+    // Seven rounds: 28 games, and everyone partners each teammate once.
+    await startSessionAction(id);
+    await generateAllRoundsAction(id, 7);
+    const drawn = await pairsIn(id);
+    expect(drawn).toHaveLength(28);
+    expect(drawn.every(([one, two]) => one.every((p) => red.includes(p)) && two.every((p) => blue.includes(p)))).toBe(true);
+    expect(new Set(drawn.flat().map((pair) => [...pair].sort().join())).size).toBe(56);
+
+    // The first round is played, and then one of Red has to leave.
+    const [first] = await db().select().from(rounds).where(and(eq(rounds.sessionId, id), eq(rounds.index, 1)));
+    const played = await db().select().from(matches).where(eq(matches.roundId, first.id));
+    for (const m of played) expect(await score(m.id, 11, 6)).toEqual({});
+    await expect(setSideAction(id, red[0], 2)).rejects.toThrow(t("err.teamHasGames"));
+    await setAttendanceAction(id, red[0], false);
+    await addPlayerAction(id, sub);
+    await expect(generateRoundAction(id)).rejects.toThrow(t("versus.needTeam"));
+    await expect(rebuildMatchupsAction(id, 6)).rejects.toThrow(t("versus.needTeam"));
+    expect(await pairsIn(id)).toHaveLength(28); // a refused rebuild takes nothing away
+    await setSideAction(id, sub, 1);
+    await rebuildMatchupsAction(id, 6);
+
+    const after = await pairsIn(id);
+    expect(after).toHaveLength(28);
+    expect(after.every(([one, two]) => one.every((p) => p === sub || red.includes(p)) && two.every((p) => blue.includes(p)))).toBe(true);
+    expect(after.filter(([one]) => one.includes(sub))).toHaveLength(6);
+    expect(after.filter(([one]) => one.includes(red[0]))).toHaveLength(1);
+    expect(new Set(after.flat().map((pair) => [...pair].sort().join())).size).toBe(56);
+
+    // By hand: a court entered the wrong way round is stored team 1 first, and a mixed pair is refused.
+    await expect(createManualRoundAction(id, [[red[1], blue[1], red[2], blue[2]]])).rejects.toThrow(t("err.manualSides"));
+    await createManualRoundAction(id, [[blue[1], blue[2], red[1], red[2]]]);
+    expect((await pairsIn(id)).filter(([one, two]) => one.join() === [red[1], red[2]].join() && two.join() === [blue[1], blue[2]].join()).length)
+      .toBeGreaterThan(0);
+  }, 120000);
+
+  it("team vs team: a copy with players keeps the teams, and another format drops their names", async () => {
+    const [red, blue] = [ids.slice(2, 6), ids.slice(6, 10)];
+    const source = await newSession({ format: "versus", teamNames: ["Red", "Blue"], status: "closed" }, [...red, ...blue]);
+    for (const p of [...red, ...blue]) {
+      await db().update(signups).set({ side: red.includes(p) ? 1 : 2 }).where(and(eq(signups.sessionId, source), eq(signups.playerId, p)));
+    }
+    const copy = await loadCopySource(actor, source, true);
+    expect(copy?.teamNames).toEqual(["Red", "Blue"]);
+    expect(copy?.sides).toEqual(Object.fromEntries([...red.map((p) => [p, 1]), ...blue.map((p) => [p, 2])]));
+    expect((await loadCopySource(actor, source, false))?.sides).toBeUndefined();
+
+    const open = await newSession({ format: "versus", teamNames: ["Red", "Blue"], status: "open" }, [...red, ...blue]);
+    const edit = { sessionId: open, title: "Edited", startsAt: new Date().toISOString(), courtNames: ["1", "2"], maxPlayers: "8" };
+    const nameIs = async () => (await db().select().from(sessions).where(eq(sessions.id, open)))[0].teamNames;
+    await expect(updateSessionAction({}, formOf({ ...edit, format: "versus", teamNames: ["Green", ""] }))).rejects.toBeInstanceOf(Redirected);
+    expect(await nameIs()).toEqual(["Green", ""]);
+    await expect(updateSessionAction({}, formOf({ ...edit, format: "regular" }))).rejects.toBeInstanceOf(Redirected);
+    expect(await nameIs()).toBeNull();
+    await expect(setSideAction(open, red[0], 2)).rejects.toThrow(t("err.actionFailed"));
+  }, 120000);
 
   it("tells the planner genders and ratings on a gender-balanced night, and never asks it about a regular one", async () => {
     actor = { id: organizer, role: "admin" };

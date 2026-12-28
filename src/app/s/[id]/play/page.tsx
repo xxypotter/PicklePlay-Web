@@ -8,7 +8,7 @@ import { getCurrentPlayer } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { players, sessions, signups } from "@/lib/db/schema";
 import { historyOf } from "@/lib/matchmaking/generator";
-import { roundsLeft } from "@/lib/matchmaking/plan";
+import { roundsLeft, teamSizes, versusCourts } from "@/lib/matchmaking/plan";
 import { getAttending } from "@/lib/matchmaking/service";
 import { sortByUsername } from "@/lib/players/sort";
 import { getT } from "@/lib/i18n/server";
@@ -16,6 +16,7 @@ import { courtsTitle } from "@/lib/sessions/courts";
 import { getAllRounds, getSessionStandings } from "@/lib/sessions/queries";
 import { teamStandings, type PlayedMatch } from "@/lib/sessions/medal";
 import { bracketFrom, teamRowsFrom } from "@/lib/sessions/team-view";
+import { playedFor, teamNames } from "@/lib/sessions/versus";
 import MlpSetup from "@/components/mlp/MlpSetup";
 import MlpCourtHint from "@/components/mlp/MlpCourtHint";
 import MlpBoard from "@/components/mlp/MlpBoard";
@@ -24,11 +25,13 @@ import SwissControls from "@/components/swiss/SwissControls";
 import SwissPanel from "@/components/swiss/SwissPanel";
 import { getSwissView } from "@/lib/swiss/view";
 import ManualRound, { type ManualPlayer } from "./ManualRound";
+import TeamPicker from "./TeamPicker";
 import MedalRoundCustom, { type MedalTeam } from "./MedalRoundCustom";
 import MedalBracket from "../MedalBracket";
 import TeamStandings from "../TeamStandings";
 import MatchCard from "../MatchCard";
 import Standings from "../Standings";
+import VersusScore from "../VersusScore";
 import {
   AddPlayers,
   AttendanceToggle,
@@ -78,6 +81,7 @@ export default async function PlayPage({
         username: players.username,
         attended: signups.attended,
         partnerId: signups.partnerId,
+        side: signups.side,
       })
       .from(signups)
       .innerJoin(players, eq(players.id, signups.playerId))
@@ -167,6 +171,24 @@ export default async function PlayPage({
     roster.filter((r) => r.attended && r.partnerId).length / 2,
   );
 
+  // Team vs team: the two names, and how many are here from each.
+  const versus = session.format === "versus" ? teamNames(t, session.teamNames) : null;
+  const sizes = versus ? teamSizes(attending) : null;
+
+  // What has to be set up before this format can draw anything. Fixed partners
+  // plays pairs: four unpaired people are not two teams.
+  const blocked =
+    session.format === "fixed" && teamCount < 2
+      ? t("play.partnersNeedTwo")
+      : sizes && sizes[0] + sizes[1] < attendingCount
+        ? t("versus.needTeam")
+        : sizes && versusCourts(sizes, session.courtNames.length) < 1
+          ? t("versus.needTwoEach")
+          : null;
+  const seats = 4 * (sizes && !blocked
+    ? versusCourts(sizes, session.courtNames.length)
+    : session.courtNames.length);
+
   /*
    * The roster for hand-picking a round, in the order that makes the common
    * case a straight run down the list.
@@ -244,11 +266,13 @@ export default async function PlayPage({
     : [];
 
   const manualPlayers: ManualPlayer[] = attending
+    .filter((p) => !versus || p.side)
     .map((p) => ({
       id: p.id,
       username: p.username,
       avatar: avatarOf.get(p.id) ?? null,
       games: gamesOf.get(p.id) ?? 0,
+      side: p.side,
       rank: orderOf.get(p.id)?.rank ?? null,
       // Anyone with no result yet goes after everyone who has one. A fixed
       // partner with no games still sits beside their partner.
@@ -263,6 +287,7 @@ export default async function PlayPage({
       username: p.username,
       avatar: p.avatar,
       games: p.games,
+      side: p.side,
       rank: p.rank,
     }));
 
@@ -323,6 +348,24 @@ export default async function PlayPage({
         />
       ) : null}
 
+      {versus && session.status !== "closed" ? (
+        <TeamPicker
+          sessionId={id}
+          names={versus}
+          scored={withResult > 0}
+          players={roster
+            .filter((r) => r.attended)
+            .map((r) => ({
+              playerId: r.playerId,
+              username: r.username,
+              side: r.side,
+              drawn: allRounds.some((round) =>
+                round.matches.some((m) => [...m.teamA, ...m.teamB].some((p) => p.id === r.playerId)),
+              ),
+            }))}
+        />
+      ) : null}
+
       <section className="card mt-3">
 
         {/*
@@ -367,7 +410,8 @@ export default async function PlayPage({
               roundsSoFar={allRounds.length}
               format={session.format}
               limit={roundsLeftAfter(allRounds)}
-              pairs={teamCount}
+              teams={sizes}
+              blocked={blocked}
             />
 
             {/*
@@ -385,7 +429,8 @@ export default async function PlayPage({
                 sameSize={drawnFor === attendingCount}
                 format={session.format}
                 limit={roundsLeftAfter(settledRounds)}
-                pairs={teamCount}
+                teams={sizes}
+                blocked={blocked}
               />
             ) : null}
 
@@ -400,6 +445,7 @@ export default async function PlayPage({
               players={manualPlayers}
               nextRoundIndex={allRounds.length + 1}
               orderedBy={byTeam ? "teams" : standings.length > 0 ? "standings" : "none"}
+              teams={versus}
             />
 
             {session.format === "fixed" && allRounds.length > 0 ? (
@@ -435,13 +481,9 @@ export default async function PlayPage({
         <p className="hint">
           {t("play.seats", {
             courts: courtsTitle(t, session.courtNames),
-            seats: session.courtNames.length * 4,
+            seats,
           })}
-          {attendingCount > session.courtNames.length * 4
-            ? t("play.sitOut", {
-                count: attendingCount - session.courtNames.length * 4,
-              })
-            : ""}
+          {attendingCount > seats ? t("play.sitOut", { count: attendingCount - seats }) : ""}
         </p>
       </section>
 
@@ -478,7 +520,7 @@ export default async function PlayPage({
 
                 <div className="flex flex-col gap-3">
                   {round.matches.map((m) => (
-                    <MatchCard key={m.id} match={m} meId={me.id} canVoid={canVoidMatch(me)} canClear />
+                    <MatchCard key={m.id} match={m} meId={me.id} canVoid={canVoidMatch(me)} canClear teamNames={versus} />
                   ))}
                 </div>
 
@@ -506,7 +548,26 @@ export default async function PlayPage({
       ) : isFixed ? (
         <TeamStandings rows={teamRows} meId={me.id} locale={me.locale} />
       ) : (
-        <Standings rows={standings} meId={me.id} backHere={here} locale={me.locale} />
+        <>
+          {versus ? (
+            <div className="mt-6">
+              <VersusScore
+                rounds={allRounds}
+                names={versus}
+                mySide={roster.find((r) => r.playerId === me.id)?.side}
+                finished={session.status === "closed"}
+                locale={me.locale}
+              />
+            </div>
+          ) : null}
+          <Standings
+            rows={standings}
+            meId={me.id}
+            backHere={here}
+            locale={me.locale}
+            teamOf={versus ? playedFor(allRounds, versus) : undefined}
+          />
+        </>
       )}
 
       {session.status === "live" ? (

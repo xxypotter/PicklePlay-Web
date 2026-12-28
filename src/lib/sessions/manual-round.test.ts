@@ -96,3 +96,25 @@ describe("checkManualRound", () => {
     });
   });
 });
+
+describe("team vs team", () => {
+  const sides = new Map([...HERE].map((id, i) => [id, i < 4 ? (1 as const) : (2 as const)]));
+
+  it("stores team 1 first, whichever side of the court it was put on", () => {
+    const got = checkManualRound([court("p1", "p2", "p5", "p6"), court("p7", "p8", "p3", "p4")], 2, HERE, sides);
+    expect(got).toEqual({ ok: true, pairings: [["p1", "p2", "p5", "p6"], ["p3", "p4", "p7", "p8"]] });
+  });
+
+  it.each([
+    ["teammates against each other", court("p1", "p2", "p3", "p4")],
+    ["a mixed pair", court("p1", "p5", "p2", "p6")],
+    ["three from one team", court("p1", "p2", "p3", "p5")],
+  ])("refuses %s", (_, match) => {
+    expect(checkManualRound([match], 2, HERE, sides)).toEqual({ ok: false, error: "err.manualSides" });
+  });
+
+  it("refuses somebody who has no team yet", () => {
+    const got = checkManualRound([court("p1", "p2", "p5", "p6")], 2, HERE, new Map([...sides, ["p6", null]]));
+    expect(got).toEqual({ ok: false, error: "err.manualSides" });
+  });
+});

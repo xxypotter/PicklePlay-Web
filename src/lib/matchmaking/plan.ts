@@ -20,7 +20,7 @@
  * C(9,2). Ask for 8 rounds instead and condition 1 fails — 64 slots over 9
  * players — so one player necessarily plays 8 while the other eight play 7.
  */
-import { emptyHistory, pairKey, type SessionHistory } from "./generator";
+import { emptyHistory, pairKey, type SessionHistory, type Side } from "./generator";
 import { designLength, whistRoundCount } from "./opponent";
 
 export interface RoundPlan {
@@ -124,6 +124,62 @@ export function planOpponentRounds(
     fullCoverage: false,
     exact: false,
   };
+}
+
+/** Team vs team: how many are here from team 1 and from team 2. */
+export type TeamSizes = readonly [number, number];
+
+export const teamSizes = (players: ReadonlyArray<{ side?: Side | null }>): TeamSizes => [
+  players.filter((p) => p.side === 1).length,
+  players.filter((p) => p.side === 2).length,
+];
+
+/** Games at once. Each takes two from either team, so the smaller one can be the limit. */
+export const versusCourts = ([one, two]: TeamSizes, courtCount: number): number =>
+  Math.min(courtCount, Math.floor(one / 2), Math.floor(two / 2));
+
+/**
+ * The round count team vs team wants: as near as possible to the one in which
+ * everyone partners each teammate once (the larger team decides), while games
+ * still come out even inside both teams, or at least inside one of them.
+ */
+export function planVersusRounds(sizes: TeamSizes, courtCount: number): number | null {
+  const courts = versusCourts(sizes, courtCount);
+  if (courts <= 0) return null;
+  const larger = Math.max(...sizes);
+  const rotation = Math.min(MAX_ROUNDS, Math.floor((larger * (larger - 1)) / 2 / courts));
+  const unevenTeams = (rounds: number) =>
+    sizes.filter((size) => (2 * courts * rounds) % size !== 0).length;
+  return Array.from({ length: MAX_ROUNDS }, (_, i) => i + 1).sort(
+    (a, b) =>
+      unevenTeams(a) - unevenTeams(b) || Math.abs(a - rotation) - Math.abs(b - rotation) || a - b,
+  )[0];
+}
+
+/** The fewest and the most games anyone plays in this many rounds. */
+export function versusGames(
+  sizes: TeamSizes,
+  courtCount: number,
+  rounds: number,
+): { low: number; high: number } {
+  const seats = 2 * versusCourts(sizes, courtCount) * rounds;
+  return {
+    low: Math.min(...sizes.map((size) => Math.floor(seats / size))),
+    high: Math.max(...sizes.map((size) => Math.ceil(seats / size))),
+  };
+}
+
+/**
+ * Whether everyone partners each teammate exactly once and meets everyone on the
+ * other team. Five against five on two courts is the one full rotation where
+ * that can't be done: somebody always misses an opponent.
+ */
+export function versusComplete(sizes: TeamSizes, courtCount: number, rounds: number): boolean {
+  const [size, other] = sizes;
+  const courts = versusCourts(sizes, courtCount);
+  return (
+    size === other && rounds * courts === (size * (size - 1)) / 2 && !(size === 5 && courts === 2)
+  );
 }
 
 /**

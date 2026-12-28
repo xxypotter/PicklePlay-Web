@@ -696,7 +696,7 @@ function anneal(
 const pastTwo = (meetings: number) => Math.max(0, meetings - 2);
 
 /** `cost` summed over `total` units spread as evenly as possible over `bins`. */
-function evenly(total: number, bins: number, cost: (count: number) => number): number {
+export function evenly(total: number, bins: number, cost: (count: number) => number): number {
   const lo = Math.floor(total / bins);
   const hi = total - lo * bins; // bins that get one more
   return hi * cost(lo + 1) + (bins - hi) * cost(lo);

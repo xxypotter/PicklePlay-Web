@@ -15,11 +15,14 @@ export default async function Standings({
   meId,
   backHere,
   locale,
+  teamOf,
 }: {
   rows: StandingRow[];
   meId?: string;
   backHere: string;
   locale?: string | null;
+  /** Team vs team: each player's team, shown under their name. */
+  teamOf?: ReadonlyMap<string, string>;
 }) {
   const t = await getT(locale);
 
@@ -36,12 +39,12 @@ export default async function Standings({
 
   return (
     <section className="card-tight overflow-hidden">
-      <div className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-3 text-xs text-[var(--muted)]">
+      <div className="flex items-center gap-2 border-b border-[var(--border)] px-4 py-3 text-xs text-[var(--muted)]">
         <span className="w-7 shrink-0">{t("standings.rank")}</span>
         <span className="flex-1">{t("standings.player")}</span>
         <span className="w-12 text-center">{t("standings.wl")}</span>
-        <span className="w-10 text-right">{t("standings.diff")}</span>
-        {showRating ? <span className="w-14 text-right">{t("standings.rating")}</span> : null}
+        <span className="w-9 text-right">{t("standings.diff")}</span>
+        {showRating ? <span className="w-12 text-right">{t("standings.rating")}</span> : null}
       </div>
 
       <ul>
@@ -50,7 +53,7 @@ export default async function Standings({
           return (
             <li
               key={r.playerId}
-              className={`flex items-center gap-3 border-b border-[var(--border)] px-4 py-3 last:border-0 ${
+              className={`flex items-center gap-2 border-b border-[var(--border)] px-4 py-3 last:border-0 ${
                 r.playerId === meId ? "bg-[var(--accent-soft)]" : ""
               }`}
             >
@@ -68,6 +71,11 @@ export default async function Standings({
               >
                 {/* Marked by colour and the row tint, not a "me" badge (v2.3). */}
                 {r.username}
+                {teamOf ? (
+                  <span className="block truncate text-xs font-normal text-[var(--muted)]">
+                    {teamOf.get(r.playerId)}
+                  </span>
+                ) : null}
               </Link>
 
               <span className="w-12 shrink-0 text-center text-sm tabular-nums">
@@ -75,14 +83,14 @@ export default async function Standings({
                 <span className="text-[var(--muted)]">–{r.losses}</span>
               </span>
 
-              <span className="w-10 shrink-0 text-right text-sm tabular-nums text-[var(--muted)]">
+              <span className="w-9 shrink-0 text-right text-sm tabular-nums text-[var(--muted)]">
                 {diff >= 0 ? "+" : ""}
                 {diff}
               </span>
 
               {showRating ? (
                 <span
-                  className={`w-14 shrink-0 text-right font-mono text-xs tabular-nums ${
+                  className={`w-12 shrink-0 text-right font-mono text-xs tabular-nums ${
                     (r.ratingDelta ?? 0) >= 0 ? "text-[var(--success)]" : "text-[var(--danger)]"
                   }`}
                 >

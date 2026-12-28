@@ -36,6 +36,7 @@ export async function loadCopySource(
       maxPlayers: sessions.maxPlayers,
       format: sessions.format,
       mlpRandomMixed: sessions.mlpRandomMixed,
+      teamNames: sessions.teamNames,
       notes: sessions.notes,
       rated: sessions.rated,
       isPrivate: sessions.isPrivate,
@@ -65,6 +66,7 @@ export async function loadCopySource(
       waitlistPos: signups.waitlistPos,
       createdAt: signups.createdAt,
       partnerId: signups.partnerId,
+      side: signups.side,
     })
     .from(signups)
     .innerJoin(players, eq(players.id, signups.playerId))
@@ -101,6 +103,10 @@ export async function loadCopySource(
       seen.add(r.playerId); seen.add(r.partnerId);
       copy.pairs.push([r.playerId, r.partnerId]);
     }
+  }
+
+  if (source.format === "versus") {
+    copy.sides = Object.fromEntries(roster.flatMap((r) => (r.side ? [[r.playerId, r.side]] : [])));
   }
 
   return copy;
