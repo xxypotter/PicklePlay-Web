@@ -48,6 +48,12 @@ four courts and seven rounds.
   hand with the teams changing while the builder is open, copy with players,
   edit, and the shared link's text and picture. Not looked at: a visitor's match
   list, the Traditional Chinese screens, an iPhone.
+- Released to production 2026-12-28 as 71beaf5, after a backup and migration
+  0022; the tag backup/v2.6-before is the version before it. After it: every
+  existing row is unchanged and the new columns are empty, pages answer, GitHub's
+  own run passed, and the links of the last four sessions give their real times.
+  No team session exists on the live site yet, and the organizer's screens were
+  not opened there, since that needs a sign-in.
 
 ## Sign-up and sign-in keep what was typed, courts 1-10, still v2.5 - Claude, 2026-12-27
 
