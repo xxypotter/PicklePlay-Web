@@ -1,5 +1,54 @@
 # Shared work log
 
+## v2.6: Team vs team, for special events - Claude, 2026-12-28
+
+Owner request: a format for tournaments between two groups, scored and ranked by
+team, with partners rotating inside each team. The first event has eight a side,
+four courts and seven rounds.
+
+- New format `versus`. Migration 0022, additive: the enum value,
+  sessions.team_names, signups.side. PORT §4.10 has the rules.
+- The draw for that first event is a stored table, because a search doesn't find
+  one: every teammate once, all eight opponents, nobody a third time. Every other
+  size is searched for, and the screen promises "everyone partners each teammate
+  once and plays everyone on the other team" only for sizes where a test shows it.
+- Teams are picked on Create, and for late arrivals on the play screen. Nothing
+  is drawn while somebody here has no team. Once a player has games they stay on
+  their team, because the results count for it.
+- The score by team is on top of Standings: wins, then total points, then a tie.
+  The tie rule is mine, to be confirmed by the owner.
+- Not done, on purpose: players choosing their own team when they sign up,
+  fixed pairs in a team event, renaming a team after the start.
+- Found while testing: a shared link gave the server's time, UTC. Every link was
+  five or six hours late and evenings were often on the wrong day. It now gives
+  the time where the club plays (sessions/share.ts), and its picture no longer
+  breaks a line inside a score.
+- Names in Standings were cut to four letters on a small phone when the rating
+  column showed; the columns are tighter now, in every format.
+- An independent review of the code found three more things, all fixed before
+  release. A hand-built round counted its courts once, when the page opened, so a
+  court that a late arrival made possible had no slots and the round was refused;
+  that is older than this format and could happen on any night. A refusal sent
+  the organizer back to setup when the other team's button was all it took. And a
+  team changed on another phone during a draw would have left somebody with games
+  for the team they had just left.
+- Known and left: rounds added one at a time don't look ahead, so draw all seven
+  at once; "Red wins!" shows once every drawn game is scored, even if another
+  round is still to come.
+- If this is ever rolled back: the older code shows "format.versus" as text, and
+  must not draw rounds in a team session, because it would mix the teams.
+- Release notes in three languages. PORT 2, 4, 4.10, 7, 13 and the v1.5 part of
+  16; PORT-v2.6; PROJECT.
+- Checks: typecheck, lint and build; 830 unit tests; all 44 dev-database tests;
+  taking out the check for changed teams fails its test. In a browser at phone
+  width, on a production build and the development database, in English and
+  Simplified Chinese: create with names and teams, the refusals, somebody without
+  a team, the draw for eight a side and for nine against seven, the score by team
+  from the first game to the last, a substitute after three rounds, rounds by
+  hand with the teams changing while the builder is open, copy with players,
+  edit, and the shared link's text and picture. Not looked at: a visitor's match
+  list, the Traditional Chinese screens, an iPhone.
+
 ## Sign-up and sign-in keep what was typed, courts 1-10, still v2.5 - Claude, 2026-12-27
 
 Owner request: fix the sign-up and sign-in forms, and let the court lists be 1 to

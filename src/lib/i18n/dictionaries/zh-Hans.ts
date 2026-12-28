@@ -719,7 +719,7 @@ export const zhHans: Dict = {
   "err.manualSides": "每个场地都需要两队各两名球员。",
   "err.teamNameLong": "队名不能超过 {max} 个字符。",
   "err.teamNamesSame": "两队的队名不能相同。",
-  "err.teamHasGames": "这名球员已经排在另一队的比赛里。要换队，请先返回准备。",
+  "err.teamHasGames": "这名球员已经排在另一队的比赛里。",
   "standings.team": "队伍",
   "bracket.title": "决赛轮",
   "bracket.unplayed": "尚未进行",
@@ -951,6 +951,7 @@ export const zhHans: Dict = {
   "notes.v23.coed": "混合循环赛现在只要排得开，就不会安排两男对两女，而且仍然保证与每个人各搭档一次。之后加的轮次也遵循同样的规则。",
   "notes.v26.versus":
     "新赛制「团队对抗赛」，专为特别活动而设：两队对抗，队内轮换搭档，App 按队伍统计比分。",
+  "notes.v26.linkTime": "分享的活动链接现在显示正确的时间。",
   "notes.v25.courts": "组织者现在从列表中选择场地，不用再手动输入。",
   "notes.v25.hideScored": "「隐藏已记分的比赛」只需勾选一次，整场活动都会保持勾选。",
   "notes.v24.opponent": "新赛制：搭档一次、交手两次。与每个人搭档一次，与同一个人交手不超过两次。",

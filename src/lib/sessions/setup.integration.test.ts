@@ -16,6 +16,7 @@ import { loadCopySource } from "./copy-source";
 import { closeStaleSessions } from "./auto-close";
 import { getAllRounds } from "./queries";
 import { planPerfectSchedule } from "@/lib/matchmaking/schedule";
+import { planVersus } from "@/lib/matchmaking/versus";
 import { createAllRounds } from "@/lib/matchmaking/service";
 
 let actor: Actor;
@@ -31,6 +32,10 @@ vi.mock("@/lib/i18n/server", () => ({ getT: async () => makeT("en") }));
 vi.mock("@/lib/matchmaking/schedule", async (original) => {
   const real = await original<typeof import("@/lib/matchmaking/schedule")>();
   return { ...real, planPerfectSchedule: vi.fn(real.planPerfectSchedule) };
+});
+vi.mock("@/lib/matchmaking/versus", async (original) => {
+  const real = await original<typeof import("@/lib/matchmaking/versus")>();
+  return { ...real, planVersus: vi.fn(real.planVersus) };
 });
 
 describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, clearing scores and copying with players", () => {
@@ -449,6 +454,26 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, cl
     expect((await pairsIn(id)).filter(([one, two]) => one.join() === [red[1], red[2]].join() && two.join() === [blue[1], blue[2]].join()).length)
       .toBeGreaterThan(0);
   }, 120000);
+
+  it("team vs team: rounds worked out for teams that have changed since are not saved", async () => {
+    const [red, blue] = [ids.slice(2, 6), ids.slice(6, 10)];
+    const id = await newSession({ format: "versus", teamNames: ["Red", "Blue"] }, [...red, ...blue]);
+    for (const p of [...red, ...blue]) await setSideAction(id, p, red.includes(p) ? 1 : 2);
+    await generateAllRoundsAction(id, 3);
+    const drawn = await pairsIn(id);
+    expect(drawn).toHaveLength(6);
+
+    // While the next ones are being worked out, somebody is moved on another phone.
+    const { planVersus: real } = await vi.importActual<typeof import("@/lib/matchmaking/versus")>("@/lib/matchmaking/versus");
+    vi.mocked(planVersus).mockImplementationOnce((here, ...rest) => {
+      here.find((p) => p.id === red[0])!.side = 2;
+      return real(here, ...rest);
+    });
+    await expect(rebuildMatchupsAction(id, 3)).rejects.toThrow(t("err.actionFailed"));
+    expect(await pairsIn(id)).toEqual(drawn);
+    await rebuildMatchupsAction(id, 3);
+    expect(await pairsIn(id)).toHaveLength(6);
+  }, 60000);
 
   it("team vs team: a copy with players keeps the teams, and another format drops their names", async () => {
     const [red, blue] = [ids.slice(2, 6), ids.slice(6, 10)];

@@ -717,7 +717,7 @@ export const zhHant: Dict = {
   "err.manualSides": "每個場地都需要兩隊各兩名球員。",
   "err.teamNameLong": "隊名不能超過 {max} 個字元。",
   "err.teamNamesSame": "兩隊的隊名不能相同。",
-  "err.teamHasGames": "這名球員已經排在另一隊的比賽裡。要換隊，請先返回準備。",
+  "err.teamHasGames": "這名球員已經排在另一隊的比賽裡。",
   "standings.team": "隊伍",
   "bracket.title": "決賽輪",
   "bracket.unplayed": "尚未進行",
@@ -949,6 +949,7 @@ export const zhHant: Dict = {
   "notes.v23.coed": "混合循環賽現在只要排得開，就不會安排兩男對兩女，而且仍然保證與每個人各搭檔一次。之後加的輪次也遵循同樣的規則。",
   "notes.v26.versus":
     "新賽制「團隊對抗賽」，專為特別活動而設：兩隊對抗，隊內輪換搭檔，App 按隊伍統計比分。",
+  "notes.v26.linkTime": "分享的活動連結現在顯示正確的時間。",
   "notes.v25.courts": "主辦人現在從清單中選擇場地，不用再手動輸入。",
   "notes.v25.hideScored": "「隱藏已記分的比賽」只需勾選一次，整場活動都會保持勾選。",
   "notes.v24.opponent": "新賽制：搭檔一次、交手兩次。與每個人搭檔一次，與同一個人交手不超過兩次。",

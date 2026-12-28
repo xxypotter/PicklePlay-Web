@@ -118,6 +118,17 @@ the code that depends on them, after backup and development validation.
   (components/CourtsField.tsx; the rules the server shares are in
   sessions/courts.ts, one `courtNames` field per court). The lists have 1–10;
   a higher number or a name is typed after "Other…". PORT §7.
+- v2.6 (2026-12-28): format `versus`, "Team vs team", for special events. Two
+  named teams, partners rotate inside each, scored by team (wins, then points).
+  Migration 0022, additive: the enum value, sessions.team_names, signups.side.
+  Draw in matchmaking/versus.ts (eight a side on four courts is a stored table),
+  names, teams and score in sessions/versus.ts, app/s/[id]/VersusScore.tsx,
+  play/TeamPicker.tsx, components/TeamNamesField.tsx. In its matches a1 and a2
+  are always team 1. The list of formats on offer is OFFERED_FORMATS in
+  sessions/copy.ts, for both forms and both actions. PORT §4.10.
+- v2.6: anything a chat app reads (sessions/share.ts) is formatted in the club's
+  time zone. The server runs on UTC, and only pages correct themselves in the
+  browser (components/LocalDateTime.tsx).
 - React resets a `<form action={fn}>` when the action finishes, also when it only
   refused, so uncontrolled boxes go blank. Create and Edit send themselves from
   onSubmit instead (sessions/send-form.ts). A form whose values React holds also

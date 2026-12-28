@@ -72,7 +72,8 @@ One row at signup, plus any later self re-seed or admin correction.
 `court_count`, `max_players`, `format`,
 `rated` (false = casual, no rating change), `is_private`, `status`
 (`draft`\|`open`\|`live`\|`closed`), `notes?`, `created_by`. v1.9 adds
-`swiss_seeded` (Swiss: was round 1 seeded by rating).
+`swiss_seeded` (Swiss: was round 1 seeded by rating). v2.6 adds `team_names?`
+(text array: the two names in team vs team, null in every other format).
 
 ### swiss_byes, swiss_playoff_games (v1.9)
 A bye row per Swiss round with one (`round_id` unique, two player ids; cascades
@@ -82,7 +83,8 @@ with its round). A role row per Swiss playoff match (`match_id` primary key,
 ### signups
 `session_id`, `player_id`, `state` (`in`\|`waitlist`\|`out`), `waitlist_pos?`,
 `added_by_organizer`, `attended` (default **true** — organizers only un-tick
-no-shows), `partner_id?` (fixed-partner pairing; both rows point at each other).
+no-shows), `partner_id?` (fixed-partner pairing; both rows point at each other),
+`side?` (v2.6, team vs team: 1 or 2, null until the player has a team).
 Unique on `(session_id, player_id)`.
 
 ### rounds
@@ -98,6 +100,8 @@ exactly four**), `score_a?`, `score_b?`, `status`
 
 Voided matches are kept, not deleted, so history stays auditable; the recompute
 skips anything that isn't `completed`.
+
+In team vs team `a1 a2` are always from team 1 and `b1 b2` from team 2 (§4.10).
 
 > The four player columns have **no cascade delete**. That is intentional: the
 > database refuses to delete a player who has played, which is what makes
@@ -406,11 +410,12 @@ value: they are entering their DUPR, which is a different number.
 
 ## 4. Match formats and the generators
 
-Eight formats offered: **regular**, **partner once, face twice**, **balanced**,
-**gender**, **fixed**, **Swiss**, **Mini MLP**, **custom** — in that order in
-the picker (v1.8 moved Mini MLP above custom; v1.9 added Swiss above Mini MLP;
-v2.4 added partner once, face twice, §4.9, under regular). Mini MLP uses the dedicated team
-model in §16; Swiss is §4.8.
+Nine formats offered: **regular**, **partner once, face twice**, **balanced**,
+**gender**, **fixed**, **team vs team**, **Swiss**, **Mini MLP**, **custom** — in
+that order in the picker (v1.8 moved Mini MLP above custom; v1.9 added Swiss
+above Mini MLP; v2.4 added partner once, face twice, §4.9, under regular; v2.6
+added team vs team, §4.10, under fixed). Mini MLP uses the dedicated team model
+in §16; Swiss is §4.8.
 (`king`, `social`, `manual` exist in the enum for old rows; don't offer them.)
 
 Common shape: a round holds one match per court in use;
@@ -807,6 +812,61 @@ twice. That is a *whist tournament*; it exists exactly when players ≡ 0 or 1
   user name here is 18birdies; displayed as "Partner once, face twice" so it
   isn't confused with the rating-balanced round robin.
 
+### 4.10 Team vs team (v2.6)
+
+Enum value `versus` (migration 0022). For a special event between two groups: two
+named teams, partners rotating inside each, and every game is one team against
+the other. Teammates never face each other. Ratings, men and women play no part.
+Planner: `src/lib/matchmaking/versus.ts`; round counts: `plan.ts`; names and
+score: `src/lib/sessions/versus.ts`.
+
+- **Names.** Up to 20 characters each, and different. One left blank shows as
+  "Team 1" or "Team 2" in the reader's language.
+- **Who is on which team** is `signups.side`. On Create the organizer picks the
+  team to fill, then taps players into it; tapping somebody on the other team
+  moves them over. Anyone who signs up alone or walks in has no team until the
+  organizer gives them one on the play screen. Nothing is drawn while somebody
+  here has none, because leaving them out would go unnoticed.
+- **A match always stores team 1 in `a1 a2`.** The score by team, the name over
+  each pair and the check on a hand-built round all rest on that.
+- **No changing teams** once a game has the player on the other one, played or
+  not. Until the first score the way out is Back to setup.
+- **Courts in use**: `min(courts, floor(team 1 / 2), floor(team 2 / 2))`. Uneven
+  teams are fine; the smaller one plays more games each, and the screen says so
+  ("6–7 games each").
+- **The draw** keeps to, the first mattering most: games shared evenly inside
+  each team; nobody partners a teammate again while there is one they haven't
+  had; everyone meets everyone on the other team, and nobody much more often than
+  anybody else; as few rests in a row as possible.
+- **Eight a side on four courts for seven rounds** is a stored table
+  (`EIGHT_A_SIDE`) with its seats, rounds and courts shuffled every time: 28
+  games, seven each, every teammate once, and all eight opponents, 48 pairs
+  meeting twice and 16 once. A search doesn't find it.
+- **Every other shape** is simulated annealing over the whole night, a second or
+  two at most.
+- **Suggested length** (`planVersusRounds`): as near as possible to everyone in
+  the larger team partnering each teammate once, `n(n − 1) / 2 / courts` rounds,
+  with games even inside both teams if any length allows it. 7 for eight a side
+  on 4 courts, 8 on 3; 5 for six a side on 3; 3 for four a side on 2.
+- **What the screen promises.** "Everyone partners each teammate once and plays
+  everyone on the other team" is said only for equal teams when `rounds × courts
+  = n(n − 1) / 2`. Five a side on two courts is the exception: somebody always
+  misses an opponent there. The tests draw every size it is said for.
+- **Rebuilds and added rounds** count the played rounds in. A rebuild starts from
+  the rounds it replaces, with a newcomer in the seat of whoever left their team:
+  the same people keep the perfect draw, and with eight a side one substitute
+  still leaves nobody partnering twice. Draw a night in one go: rounds added one
+  at a time don't look ahead, so the last ones may repeat a partner.
+- **Two phones.** A draw is saved only if everybody is still on the team it was
+  made for. Otherwise a player moved in that second would have games for the team
+  they had just left.
+- **The score.** Each win is one for the team. Most wins first; level on wins,
+  the most points scored; level on both, a tie. Voided games don't count, and a
+  finished session has no "games left". It sits above the players' table on
+  Standings and on the play screen, on the Session tab as "Red 15–13 Blue" (team
+  1 first), and in a shared link once the session is finished.
+- **Copying** brings the names; Copy with players also brings the teams.
+
 ## 5. Session lifecycle
 
 ```
@@ -1021,8 +1081,8 @@ being shown a button that refuses them.
   (`pp_hide_scored_<session>_<player>`, seven days) so that the page arrives
   already filtered; a native app can use local storage. The player filter above
   it is not remembered.
-- **Play console** order: who's here → fixed pairs (if that format) → start →
-  rounds. Destructive and near-destructive actions are **two-tap** (add a round,
+- **Play console** order: who's here → fixed pairs or the two teams (if that
+  format) → start → rounds. Destructive and near-destructive actions are **two-tap** (add a round,
   end session, delete session, drop a player).
 - **My rating** carries the explanation of the method; **My record** carries no
   rating at all, deliberately.
@@ -1042,6 +1102,10 @@ being shown a button that refuses them.
 - **A refused form keeps everything typed into it** (v2.5: Create, Edit, sign-up
   and sign-in). Only a PIN goes blank and is typed again. The web lost most of it
   whenever the server said no.
+- **A shared link gives the time where the club plays** (`America/Chicago`), with
+  daylight saving. A chat app reads the link's text and picture from the server,
+  which doesn't know the reader's clock; until v2.6 it used its own, UTC, so
+  every link was five or six hours late and evenings were often on the wrong day.
 - **Player search** (v1.7) sits above the player picker on Create, on Edit's
   "Add players" and on the play console's "Add someone". Case-, accent- and full-width-insensitive match on any part of
   the name; names starting with the text come first, otherwise alphabetical.
@@ -1293,7 +1357,9 @@ Each of these was a real bug found in production.
    K for established players. §3.4.
 8. **Timezones.** Render dates identically on server and client for the first
    paint or hydration will leave the server's text in place forever. The web fix
-   was to pin the pre-hydration pass to UTC and let the client correct it.
+   was to pin the pre-hydration pass to UTC and let the client correct it. Text
+   that only the server renders, such as a link preview, never gets that
+   correction, so its zone has to be fixed (v2.6, §7).
 9. **A cap that binds on ordinary results stops being a guard** and becomes the
    answer, flattening the signal it was protecting.
 10. **Tightening reliability silently changed how fast ratings move.** K is a
@@ -1439,6 +1505,9 @@ older descriptions of initial-only pairing, soft gender penalties or D_POINTS.
 Ordinary live sessions offer **Add another round (random)** and **Add another
 round (custom)**, even before existing rounds finish. A custom court has exactly
 four distinct attending players; nobody may appear twice in the same round.
+Work out the slots on screen from who is here now, every time: until v2.6 the
+web counted the courts once, when the page opened, and a court that a late
+arrival made possible had no slots, so the round was refused.
 The fixed-partner medal workflow remains separate: auto 1v4 / 2v3 semifinals,
 winners for gold and losers for bronze; custom bracket selection at both stages.
 Custom medal teams must be actual fixed pairs. Fixed standings show both partners

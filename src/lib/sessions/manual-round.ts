@@ -18,6 +18,24 @@ export type ManualRoundCheck =
   | { ok: true; pairings: Pairing[] }
   | { ok: false; error: DictKey; values?: Record<string, string | number> };
 
+/** Team vs team: whose slot this is. Of a court's four, the first two are team 1's. */
+export const seatSide = (seat: number): Side => (seat % 4 < 2 ? 1 : 2);
+
+/**
+ * The slots on screen now, four a court, with whoever was picked for one and
+ * still belongs there. People arrive, leave and change teams while a round is
+ * being put together, and with them the number of courts that can be filled.
+ */
+export const seatsNow = (
+  picked: ReadonlyArray<string | null>,
+  courts: number,
+  belongs: (playerId: string, seat: number) => boolean,
+): (string | null)[] =>
+  Array.from({ length: courts * 4 }, (_, seat) => {
+    const playerId = picked[seat];
+    return playerId && belongs(playerId, seat) ? playerId : null;
+  });
+
 /**
  * `pairings` is untrusted input — anything at all may arrive here, including
  * shapes TypeScript promised were impossible, so the runtime checks stay even

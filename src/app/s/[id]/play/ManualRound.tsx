@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Avatar from "@/components/Avatar";
 import { useT } from "@/lib/i18n/client";
 import type { Side } from "@/lib/matchmaking/generator";
 import { teamSizes, versusCourts } from "@/lib/matchmaking/plan";
 import { courtTitle } from "@/lib/sessions/courts";
+import { seatsNow, seatSide } from "@/lib/sessions/manual-round";
 import { createManualRoundAction } from "@/lib/sessions/play-actions";
 import { ActionError, useServerAction } from "@/components/useServerAction";
 
@@ -68,31 +69,31 @@ export default function ManualRound({
   const courts = teams
     ? versusCourts(teamSizes(players), courtNames.length)
     : Math.min(courtNames.length, Math.floor(players.length / 4));
-  const seatCount = courts * 4;
 
-  const [seats, setSeats] = useState<(string | null)[]>(() =>
-    Array<string | null>(seatCount).fill(null),
-  );
+  // Who was tapped into which slot. What is on screen is worked out from it on
+  // every render, because the courts and the people change while this is open.
+  const [picked, setPicked] = useState<(string | null)[]>([]);
   const [active, setActive] = useState(0);
 
-  const placed = useMemo(
-    () => new Set(seats.filter((s): s is string => s !== null)),
-    [seats],
-  );
-  const byId = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
+  const byId = new Map(players.map((p) => [p.id, p]));
+  const belongs = (playerId: string, seat: number) => {
+    const player = byId.get(playerId);
+    return player !== undefined && (!teams || player.side === seatSide(seat));
+  };
+  const fit = (all: (string | null)[]) => seatsNow(all, courts, belongs);
+  const seats = fit(picked);
+  const placed = new Set(seats.filter((s) => s !== null));
 
   if (courts < 1) return null;
 
   const put = (playerId: string) => {
-    const side = teams ? byId.get(playerId)?.side : null;
-    const theirs = (seat: number) => !side || side === (seat % 4 < 2 ? 1 : 2);
-    setSeats((prev) => {
-      if (prev.includes(playerId)) return prev;
-      const next = [...prev];
+    setPicked((prev) => {
+      const next = fit(prev);
+      if (next.includes(playerId)) return prev;
       const at =
-        next[active] === null && theirs(active)
+        next[active] === null && belongs(playerId, active)
           ? active
-          : next.findIndex((s, seat) => s === null && theirs(seat));
+          : next.findIndex((s, seat) => s === null && belongs(playerId, seat));
       if (at === -1) return prev;
       next[at] = playerId;
       // Advance to the next gap so a run of taps fills the card in order.
@@ -103,18 +104,13 @@ export default function ManualRound({
   };
 
   const tapSeat = (index: number) => {
-    setSeats((prev) => {
-      if (prev[index] === null) return prev;
-      const next = [...prev];
-      next[index] = null;
-      return next;
-    });
+    setPicked((prev) => fit(prev).map((s, seat) => (seat === index ? null : s)));
     setActive(index);
     setArmed(false);
   };
 
   const reset = () => {
-    setSeats(Array<string | null>(seatCount).fill(null));
+    setPicked([]);
     setActive(0);
     setArmed(false);
   };

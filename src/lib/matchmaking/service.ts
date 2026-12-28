@@ -195,6 +195,7 @@ export async function createAllRounds(
     // it's done, and then the old rounds and the new ones change places at once.
     await inTransaction(async (tx) => {
       await discardUnplayed(tx, sessionId, unplayed, t("err.rebuildScored"));
+      if (session.format === "versus") await requireSameTeams(t, tx, sessionId, attending);
       await insertRounds(sessionId, planned.map(asMatches), await nextRoundIndex(sessionId, tx), tx);
     });
     return;
@@ -297,6 +298,25 @@ function pairsFrom(attending: AttendingPlayer[]): Array<[AttendingPlayer, Attend
 function requireTeams(t: T, attending: AttendingPlayer[]): void {
   if (attending.some((p) => !p.side)) throw new Refusal(t("versus.needTeam"));
   if (versusCourts(teamSizes(attending), 1) < 1) throw new Refusal(t("versus.needTwoEach"));
+}
+
+/**
+ * Somebody moved to the other team while the rounds were being worked out would
+ * have games for the team they just left. The session is locked by now, so what
+ * this reads stays true until the rounds are in.
+ */
+async function requireSameTeams(
+  t: T,
+  tx: Transaction,
+  sessionId: string,
+  drawnFor: AttendingPlayer[],
+): Promise<void> {
+  const now = await tx
+    .select({ id: signups.playerId, side: signups.side })
+    .from(signups)
+    .where(eq(signups.sessionId, sessionId));
+  const sides = new Map(now.map((p) => [p.id, p.side]));
+  if (drawnFor.some((p) => sides.get(p.id) !== p.side)) throw new Refusal(t("err.actionFailed"));
 }
 
 /** What the ordinary client and a transaction have in common. */

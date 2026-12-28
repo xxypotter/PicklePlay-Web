@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkManualRound, type Pairing } from "./manual-round";
+import { checkManualRound, seatsNow, seatSide, type Pairing } from "./manual-round";
 
 /** Eight people who turned up, and one who didn't. */
 const HERE = new Set(["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"]);
@@ -94,6 +94,28 @@ describe("checkManualRound", () => {
       ok: false,
       error: "err.manualNotAttending",
     });
+  });
+});
+
+describe("the slots on screen", () => {
+  const here = (id: string) => HERE.has(id);
+
+  it("gives a court that opens up later four empty slots", () => {
+    // Seven were here when the page opened, or nobody had a team yet: too few for
+    // this court. Without slots it counted as filled, and the round was refused.
+    expect(seatsNow([], 1, here)).toEqual([null, null, null, null]);
+    expect(seatsNow(["p1", "p2", "p3", "p4"], 2, here)).toEqual(["p1", "p2", "p3", "p4", null, null, null, null]);
+  });
+
+  it("frees the players on a court that can't be filled any more", () => {
+    expect(seatsNow(["p1", null, null, null, "p2", "p3", "p4", "p5"], 1, here)).toEqual(["p1", null, null, null]);
+  });
+
+  it("empties the slot of somebody who left, or who changed teams", () => {
+    expect(seatsNow(["p1", "gone", "p3", "p4"], 1, here)).toEqual(["p1", null, "p3", "p4"]);
+    const team = new Map([["p1", 1], ["p2", 2], ["p3", 2]]);
+    const onTheirSide = (id: string, seat: number) => team.get(id) === seatSide(seat);
+    expect(seatsNow(["p1", "p2", "p3", null], 1, onTheirSide)).toEqual(["p1", null, "p3", null]);
   });
 });
 
