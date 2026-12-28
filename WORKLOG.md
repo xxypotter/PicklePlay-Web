@@ -16,7 +16,7 @@ four courts and seven rounds.
   is drawn while somebody here has no team. Once a player has games they stay on
   their team, because the results count for it.
 - The score by team is on top of Standings: wins, then total points, then a tie.
-  The tie rule is mine, to be confirmed by the owner.
+  The owner confirmed the tie rule on 2026-12-28.
 - Not done, on purpose: players choosing their own team when they sign up,
   fixed pairs in a team event, renaming a team after the start.
 - Found while testing: a shared link gave the server's time, UTC. Every link was
@@ -52,8 +52,20 @@ four courts and seven rounds.
   0022; the tag backup/v2.6-before is the version before it. After it: every
   existing row is unchanged and the new columns are empty, pages answer, GitHub's
   own run passed, and the links of the last four sessions give their real times.
-  No team session exists on the live site yet, and the organizer's screens were
-  not opened there, since that needs a sign-in.
+- The January 6 event is on the live site since 2026-12-28, at the owner's
+  request: 16 players already on their teams, HUI as organizer. It counts toward
+  ratings, which is the owner's choice; HUI or Jason can turn that off under Edit
+  until the session starts. A script wrote it in one transaction, with the
+  columns createSessionAction stores, after a backup. Compared with that backup,
+  one session and its 16 sign-ups are new and nothing else changed. Looked at on
+  the live site, signed in, without tapping anything: the session page, Edit, and
+  the setup screen with both teams.
+- Open: eleven of HUI's test sessions are still on the live site, nine of them
+  marked Playing and one on the evening of the event. The owner was asked whether
+  to delete them.
+- Next: the January 17 event. The owner says 20 a side with a different setup, to
+  be described later. This format takes at most 24 players on four courts, so
+  that one needs a design first, not just a new session.
 
 ## Sign-up and sign-in keep what was typed, courts 1-10, still v2.5 - Claude, 2026-12-27
 
