@@ -55,6 +55,25 @@ group; five courts, three hours; names still open.
   pair to the end and the event ended; English, both Chinese versions, light and
   dark, 320 px wide, long team names; the refusals on a production build. Not tried
   on an iPhone.
+- Released to production 2026-12-28 as 2aaccc0, after a backup and migration 0023;
+  the tag backup/v2.6-pairs-before is the version before it. After it: every
+  existing row is unchanged and the new columns are empty, and GitHub's own run
+  passed.
+- The January 17 event is on the live site since 2026-12-28, at the owner's request,
+  with the owner as organizer and every spot open. It is private and not rated while
+  the owner tries it out, and 6 pm is a placeholder; all of that can be changed under
+  Edit until the start. A script wrote it in one transaction, with the columns
+  createSessionAction stores, after a backup; compared with that backup, one session
+  is new and nothing else changed. Looked at on the live site, signed in, without
+  tapping anything: the session, its timetable and the setup screen.
+- The January 6 session was only looked at. It was drawn and has five test scores;
+  the owner will delete it and have it made again, maybe on three courts. Change
+  nothing there before the owner says so. On three courts the format gives eight
+  rounds, six games each, 24 in all.
+- Nine of the eleven test sessions from the entry below have been deleted by the
+  organizer who made them. The other two are closed.
+- Open, for the owner: the start time, which courts, whether it counts toward
+  ratings, whether a tie on wins is decided by points, and all 40 names.
 
 ## v2.6: Team vs team, for special events - Claude, 2026-12-28
 
