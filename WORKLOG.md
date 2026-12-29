@@ -60,9 +60,9 @@ group; five courts, three hours; names still open.
   existing row is unchanged and the new columns are empty, and GitHub's own run
   passed.
 - The January 17 event is on the live site since 2026-12-28, at the owner's request,
-  with the owner as organizer and every spot open. It is private and not rated while
-  the owner tries it out, and 6 pm is a placeholder; all of that can be changed under
-  Edit until the start. A script wrote it in one transaction, with the columns
+  with the owner as organizer and every spot open. It was made private and not rated,
+  with 6 pm as a placeholder; the owner's decisions the same evening are below, and
+  all of it can be changed under Edit until the start. A script wrote it in one transaction, with the columns
   createSessionAction stores, after a backup; compared with that backup, one session
   is new and nothing else changed. Looked at on the live site, signed in, without
   tapping anything: the session, its timetable and the setup screen.
@@ -70,10 +70,18 @@ group; five courts, three hours; names still open.
   the owner will delete it and have it made again, maybe on three courts. Change
   nothing there before the owner says so. On three courts the format gives eight
   rounds, six games each, 24 in all.
-- Nine of the eleven test sessions from the entry below have been deleted by the
-  organizer who made them. The other two are closed.
-- Open, for the owner: the start time, which courts, whether it counts toward
-  ratings, whether a tie on wins is decided by points, and all 40 names.
+- The owner's decisions for it, the same evening: it starts at 2 pm, it counts toward
+  ratings, and total points decide when the teams tie on wins (what the format does
+  already). Start and rating switch set on production by a script, in one transaction
+  after a backup. It is still private, so its players see it once they are added; a
+  test copy of it starts out unrated.
+- All eleven test sessions from the entry below are gone: nine deleted by the
+  organizer who made them, the last two (closed, private, no results) by the script
+  above, at the owner's request, with the record the app's own Delete leaves. Compared
+  with the backup, nothing else changed, and no rating did.
+- The button that draws the games says "Create 1 game" when there is one (d1236dd).
+- Open, for the owner: all 40 names (the second team still has to sign up for
+  accounts), and which courts if they are not 1 to 5.
 
 ## v2.6: Team vs team, for special events - Claude, 2026-12-28
 
