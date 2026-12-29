@@ -7,6 +7,7 @@ import { getDb } from "@/lib/db";
 import { players, playerStats } from "@/lib/db/schema";
 import { getT } from "@/lib/i18n/server";
 import { sortByUsername } from "@/lib/players/sort";
+import { formatsFor } from "@/lib/sessions/copy";
 import { loadCopySource } from "@/lib/sessions/copy-source";
 import SessionForm from "./SessionForm";
 
@@ -49,6 +50,7 @@ export default async function NewSessionPage({
       <main className="screen pt-4">
         <SessionForm
           roster={roster}
+          formats={formatsFor(me)}
           canMakePrivate={canCreatePrivateSession(me)}
           copy={copySource}
         />

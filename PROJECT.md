@@ -124,8 +124,9 @@ the code that depends on them, after backup and development validation.
   Draw in matchmaking/versus.ts (eight a side on four courts is a stored table),
   names, teams and score in sessions/versus.ts, app/s/[id]/VersusScore.tsx,
   play/TeamPicker.tsx, components/TeamNamesField.tsx. In its matches a1 and a2
-  are always team 1. The list of formats on offer is OFFERED_FORMATS in
-  sessions/copy.ts, for both forms and both actions. PORT §4.10.
+  are always team 1. Every format there is to pick is in OFFERED_FORMATS in
+  sessions/copy.ts, and formatsFor next to it says which of them somebody may: the
+  team events are for super admins. Both forms and both actions use it. PORT §4.10.
 - v2.6, continued (same day): format `versus_pairs`, "Team vs team (pairs)": the
   same event with fixed pairs, in Group A and optionally Group B. Migration 0023,
   additive: the enum value, sessions.group_pairs, signups.group_no and seat_no

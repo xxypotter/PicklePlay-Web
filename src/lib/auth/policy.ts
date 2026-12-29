@@ -118,6 +118,10 @@ export const canSeeSession = (
 export const canCreatePrivateSession = (actor: Actor): boolean =>
   isAtLeast(actor.role, "superadmin");
 
+/** A team event is a special occasion that takes its own setting up, so not every admin's to run. */
+export const canOrganizeTeamEvents = (actor: Actor): boolean =>
+  isAtLeast(actor.role, "superadmin");
+
 export const canScoreMatch = (
   actor: Actor,
   session: SessionScope,

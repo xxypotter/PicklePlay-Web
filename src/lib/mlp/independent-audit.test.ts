@@ -10,7 +10,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { matches, mlpTeams, mlpTies, players, rounds, sessions, signups } from "@/lib/db/schema";
 import { makeT } from "@/lib/i18n/translate";
-import { copySourceFrom, type CopyableSession } from "@/lib/sessions/copy";
+import { copySourceFrom, OFFERED_FORMATS, type CopyableSession } from "@/lib/sessions/copy";
 import { createSessionAction } from "@/lib/sessions/actions";
 import { updateSessionAction } from "@/lib/sessions/edit-actions";
 import { courtLabel, getAllRounds } from "@/lib/sessions/queries";
@@ -481,10 +481,10 @@ describe("court-label, create/edit/copy and UI boundaries", () => {
     const hint = renderToStaticMarkup(createElement(MlpCourtHint, { teams: 6, courts: labels.slice(0, 5) }));
     expect(hint).toContain("Center &lt;5&gt;"); expect(hint).not.toContain("{court}");
     const copy = copySourceFrom(source(6, 6), false);
-    const create = renderToStaticMarkup(createElement(SessionForm, { roster: [], copy }));
+    const create = renderToStaticMarkup(createElement(SessionForm, { roster: [], formats: OFFERED_FORMATS, copy }));
     expect(create).toContain('value="24"'); expect(create).toContain("1234567890123456");
     expect(create).toContain(`<option value="6" selected="">${t.plural("form.courtCount", 6)}</option>`);
-    const edit = renderToStaticMarkup(createElement(EditForm, { session: { id: "audit-session", title: copy.title, location: null,
+    const edit = renderToStaticMarkup(createElement(EditForm, { formats: OFFERED_FORMATS, session: { id: "audit-session", title: copy.title, location: null,
       startsAtIso: copy.startsAt, courtNames: labels, maxPlayers: 24, format: "mlp", teamNames: null, groupPairs: null, rated: false, isPrivate: null, notes: null, confirmed: 24 } }));
     expect(edit).toContain("1234567890123456");
     expect(edit).toContain(`<option value="6" selected="">${t.plural("form.courtCount", 6)}</option>`);

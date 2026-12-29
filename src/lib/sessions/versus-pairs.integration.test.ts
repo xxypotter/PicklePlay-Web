@@ -26,7 +26,7 @@ vi.mock("@/lib/i18n/server", () => ({ getT: async () => makeT("en") }));
 
 describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("team vs team with fixed pairs", () => {
   const ids: string[] = Array.from({ length: 18 }, () => randomUUID());
-  const [organizer, owner, ...people] = ids;
+  const [organizer, admin, ...people] = ids;
   const made: string[] = [];
   let verified = false;
   const t = makeT("en");
@@ -84,9 +84,9 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("team vs team with fixe
     if (probe.rows[0]?.name !== "pickleplay_dev") throw new Error("Development DB required");
     verified = true;
     await db().insert(players).values(ids.map((pid, i) => ({ id: pid, username: `v26pairs_${pid}`, usernameLower: `v26pairs_${pid}`,
-      pinHash: "disabled-test-only", role: i === 0 ? "admin" as const : i === 1 ? "superadmin" as const : "player" as const })));
+      pinHash: "disabled-test-only", role: i === 0 ? "superadmin" as const : i === 1 ? "admin" as const : "player" as const })));
   }, 30000);
-  beforeEach(() => as(organizer, "admin"));
+  beforeEach(() => as(organizer, "superadmin"));
   afterAll(async () => {
     if (!verified) return;
     if (made.length) await db().delete(sessions).where(inArray(sessions.id, made));
@@ -103,6 +103,24 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("team vs team with fixe
     // Another format has no groups, whatever the form still sends.
     const plain = await sessionOf(await create(event({ format: "regular", maxPlayers: "8" })));
     expect([plain.groupPairs, plain.maxPlayers]).toEqual([null, 8]);
+  }, 60000);
+
+  it("is a super admin's to create, to turn a session into and to copy", async () => {
+    const refused = { error: t("err.pickFormat"), field: "format" };
+    const source = await create(event());
+    await db().update(sessions).set({ status: "closed" }).where(eq(sessions.id, source));
+    expect((await loadCopySource(actor, source, true))?.format).toBe("versus_pairs");
+
+    as(admin, "admin");
+    const id = await create(event({ format: "regular", maxPlayers: "12" }));
+    for (const format of ["versus", "versus_pairs"]) {
+      const fields = event({ format, maxPlayers: "12" });
+      expect(await createSessionAction({}, formOf(fields))).toEqual(refused);
+      expect(await updateSessionAction({}, formOf({ ...fields, sessionId: id }))).toEqual(refused);
+    }
+    expect((await sessionOf(id)).format).toBe("regular");
+    await expect(updateSessionAction({}, formOf({ ...event({ format: "fixed", maxPlayers: "12" }), sessionId: id }))).rejects.toBeInstanceOf(Redirected);
+    expect(await loadCopySource(actor, source, true)).toBeNull();
   }, 60000);
 
   it("fills seats one by one, and never puts two players in one", async () => {
@@ -132,7 +150,7 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("team vs team with fixe
     await expect(setSeatAction(id, at(1, 1, 2), cat, null)).rejects.toThrow(t("err.notOrganizer"));
     as(ben);
     await rsvpAction(id, false); // before the draw anyone can still leave, and the seat is open again
-    as(organizer, "admin");
+    as(organizer, "superadmin");
     await setSeatAction(id, at(1, 1, 1), cat, null);
     expect(await seatOf(id, cat)).toEqual([1, 1, 1]);
   }, 60000);
@@ -217,7 +235,7 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("team vs team with fixe
     // Ana has a game left, so she can't just go: that is for the organizer to sort out.
     as(ana);
     await expect(rsvpAction(id, false)).rejects.toThrow(t("pairs.hasToStay"));
-    as(organizer, "admin");
+    as(organizer, "superadmin");
     await expect(removePlayerAction(id, ana)).rejects.toThrow(t("pairs.hasToStay"));
 
     await setSeatAction(id, SEATS[0], sub, ana);
@@ -265,7 +283,6 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("team vs team with fixe
     expect(await score(a1.id, 11, 3)).toEqual({});
     await expect(setSeatAction(id, SEATS[2], eve, ana)).rejects.toThrow(t("pairs.otherTeam", { name: await name(eve) }));
     await expect(setSeatAction(id, SEATS[7], ben, people[7])).rejects.toThrow(t("pairs.otherTeam", { name: await name(ben) }));
-    as(owner, "superadmin");
     await voidMatchAction(a1.id); // voided, it can still be put back
     await expect(setSeatAction(id, SEATS[7], ben, people[7])).rejects.toThrow(t("pairs.otherTeam", { name: await name(ben) }));
     await restoreMatchAction(a1.id);
@@ -346,9 +363,10 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("team vs team with fixe
     const id = await create(event());
     const edit = (more: Record<string, string>) => updateSessionAction({}, formOf({ ...event(), sessionId: id, ...more }));
     const isPrivate = async () => (await sessionOf(id)).isPrivate;
+    as(organizer, "admin"); // no longer a super admin, but still the organizer
     await expect(edit({ asksPrivate: "true", isPrivate: "on" })).rejects.toBeInstanceOf(Redirected);
-    expect(await isPrivate()).toBe(false); // an admin asked
-    as(owner, "superadmin");
+    expect([await isPrivate(), (await sessionOf(id)).format]).toEqual([false, "versus_pairs"]);
+    as(organizer, "superadmin");
     await expect(edit({ asksPrivate: "true", isPrivate: "on" })).rejects.toBeInstanceOf(Redirected);
     expect(await isPrivate()).toBe(true);
     await expect(edit({})).rejects.toBeInstanceOf(Redirected);

@@ -7,6 +7,7 @@ import { getDb } from "@/lib/db";
 import { sortByUsername } from "@/lib/players/sort";
 import { players, sessions, signups } from "@/lib/db/schema";
 import { getT } from "@/lib/i18n/server";
+import { formatsFor } from "@/lib/sessions/copy";
 import EditForm from "./EditForm";
 import RosterEditor from "./RosterEditor";
 
@@ -79,6 +80,7 @@ export default async function EditSessionPage({
         ) : (
           <>
             <EditForm
+              formats={formatsFor(me, session.format)}
               session={{
                 id: session.id,
                 title: session.title,

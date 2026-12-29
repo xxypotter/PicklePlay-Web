@@ -12,10 +12,11 @@
  *
  * Pure, so the awkward cases below are tested rather than remembered.
  */
+import { type Actor, canOrganizeTeamEvents } from "@/lib/auth/policy";
 import type { Side } from "@/lib/matchmaking/generator";
 import { validateTeams } from "@/lib/mlp/rules";
 
-/** The formats both forms offer, in this order, and all the server accepts. Anything else is an old enum value. */
+/** Every format there is to pick, in the order the forms show them. Anything else is an old enum value. */
 export const OFFERED_FORMATS = ["regular", "opponent", "balanced", "gender", "fixed", "versus", "versus_pairs", "swiss", "mlp", "custom"] as const;
 export type OfferedFormat = (typeof OFFERED_FORMATS)[number];
 
@@ -24,6 +25,14 @@ import { isSeat, playersIn, type Seat } from "./lineup";
 import { isTeamEvent } from "./versus";
 export { MAX_COURTS, PLAYERS_PER_COURT } from "./limits";
 const MIN_PLAYERS = 4;
+
+/**
+ * The formats this person may pick: what the forms offer them, and all the server
+ * accepts from them. Team events are a super admin's to organize. A session being
+ * edited may keep the format it has, whoever edits it.
+ */
+export const formatsFor = (me: Actor, current?: string): OfferedFormat[] =>
+  OFFERED_FORMATS.filter((f) => !isTeamEvent(f) || f === current || canOrganizeTeamEvents(me));
 
 export interface CopyableSession {
   mlpRandomMixed?: boolean;

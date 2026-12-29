@@ -18,7 +18,7 @@ import { inTransaction, lockSession, type Transaction } from "@/lib/db/transacti
 import { requireMutableRoster } from "@/lib/mlp/guards";
 import { detach, occupiedPlaces, promote, resequence } from "./roster";
 import {
-  OFFERED_FORMATS,
+  formatsFor,
   pairsCarryOver,
   seatsCarryOver,
   teamsCarryOver,
@@ -57,7 +57,7 @@ export async function createSessionAction(
   }
 
   const format = str(formData, "format") as OfferedFormat;
-  if (!OFFERED_FORMATS.includes(format)) return { error: t("err.pickFormat"), field: "format" };
+  if (!formatsFor(me).includes(format)) return { error: t("err.pickFormat"), field: "format" };
   const courtNames = courtsFrom(formData);
   const problem = courtProblem(courtNames, maxCourtsFor(format));
   if (problem) return { error: t(...problem), field: "courtNames" };

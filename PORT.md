@@ -425,7 +425,8 @@ Ten formats offered: **regular**, **partner once, face twice**, **balanced**,
 **Mini MLP**, **custom** — in that order in the picker (v1.8 moved Mini MLP above
 custom; v1.9 added Swiss above Mini MLP; v2.4 added partner once, face twice,
 §4.9, under regular; v2.6 added both team vs team formats, §4.10 and §4.11, under
-fixed). Mini MLP uses the dedicated team model in §16; Swiss is §4.8.
+fixed). The picker shows those two to superadmins only (§6). Mini MLP uses the
+dedicated team model in §16; Swiss is §4.8.
 (`king`, `social`, `manual` exist in the enum for old rows; don't offer them.)
 
 Common shape: a round holds one match per court in use;
@@ -875,7 +876,8 @@ score: `src/lib/sessions/versus.ts`.
   finished session has no "games left". It sits above the players' table on
   Standings and on the play screen, on the Session tab as "Red 15–13 Blue" (team
   1 first), and in a shared link once the session is finished.
-- **Copying** brings the names; Copy with players also brings the teams.
+- **Copying** brings the names; Copy with players also brings the teams. A finished
+  team event has the Copy buttons for superadmins only (§6).
 
 ### 4.11 Team vs team with fixed pairs (v2.6)
 
@@ -1060,6 +1062,7 @@ each has the same permissions. The ordinary role picker only grants player/admin
 | Action | Who |
 |---|---|
 | Create a session | admin+ |
+| Create a team vs team event (§4.10, §4.11), turn a session into one, or copy one | superadmin. A session keeps the format it has, whoever edits it |
 | Edit / run / delete a session | its **organizer** (creator), or superadmin |
 | Enter a score, session live | anyone who played in it, or any admin |
 | Enter a score, session closed | the organizing admin, or superadmin — it's a record now |

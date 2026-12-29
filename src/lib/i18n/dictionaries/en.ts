@@ -1072,7 +1072,7 @@ export const en = {
   "notes.v23.coed": "Coed round robins no longer put two men against two women whenever the draw can avoid it, and you still partner everyone once. Rounds added later follow the same rule.",
   "notes.v26.versus":
     "Special events have their own format now: Team vs team. Partners rotate inside each team, and the app keeps the score by team.",
-  "notes.v26.pairs": "Team vs team works with fixed pairs too, in one or two groups.",
+  "notes.v26.pairs": "Team vs team works with fixed pairs too, in one or two groups. Super admins set these events up.",
   "notes.v26.linkTime": "A shared session link now shows the right time.",
   "notes.v25.courts": "Organizers now pick courts from a list instead of typing them.",
   "notes.v25.hideScored": "Check “Hide scored matches” once and it stays checked for the rest of the session.",

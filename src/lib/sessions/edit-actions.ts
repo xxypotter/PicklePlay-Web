@@ -9,7 +9,7 @@ import { redirect } from "next/navigation";
 import type { FormState } from "@/lib/auth/types";
 import { getDb } from "@/lib/db";
 import { sessions, signups } from "@/lib/db/schema";
-import { OFFERED_FORMATS, type OfferedFormat } from "./copy";
+import { formatsFor, type OfferedFormat } from "./copy";
 import { courtProblem, courtsFrom } from "./courts";
 import { groupPairsFrom, playersIn } from "./lineup";
 import { isTeamEvent, teamNamesFrom, teamNamesProblem } from "./versus";
@@ -42,7 +42,7 @@ export async function updateSessionAction(
   const { me } = await requireOrganizer(sessionId);
 
   const found = await db
-    .select({ status: sessions.status })
+    .select({ status: sessions.status, format: sessions.format })
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
@@ -63,7 +63,9 @@ export async function updateSessionAction(
   }
 
   const format = str(formData, "format") as OfferedFormat;
-  if (!OFFERED_FORMATS.includes(format)) return { error: t("err.pickFormat"), field: "format" };
+  if (!formatsFor(me, found[0].format).includes(format)) {
+    return { error: t("err.pickFormat"), field: "format" };
+  }
   const courtNames = courtsFrom(formData);
   const problem = courtProblem(courtNames, maxCourtsFor(format));
   if (problem) return { error: t(...problem), field: "courtNames" };

@@ -63,7 +63,7 @@ export default async function PairLineup({
                             className="flex items-baseline justify-between gap-2 leading-6"
                           >
                             <span
-                              className={`min-w-0 truncate font-medium ${
+                              className={`min-w-0 wrap-anywhere font-medium ${
                                 p.playerId === meId ? "text-[var(--accent)]" : ""
                               }`}
                             >

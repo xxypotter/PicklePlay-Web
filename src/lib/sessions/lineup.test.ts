@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import SessionForm from "@/app/sessions/new/SessionForm";
 import EditForm from "@/app/s/[id]/edit/EditForm";
 import type { Side } from "@/lib/matchmaking/generator";
-import { copySourceFrom, seatsCarryOver, type CopyableSession } from "./copy";
+import { copySourceFrom, OFFERED_FORMATS as formats, seatsCarryOver, type CopyableSession } from "./copy";
 import { maxCourtsFor, minCourtsFor } from "./limits";
 import {
   groupPairsFrom,
@@ -170,7 +170,7 @@ describe("the forms and a copy", () => {
   it("a copy of a session that hasn't ended is one to test with", () => {
     const form = (copy: Partial<ReturnType<typeof copySourceFrom>>) =>
       renderToStaticMarkup(createElement(SessionForm, {
-        roster: [], canMakePrivate: true, copy: { ...copySourceFrom({ ...source, rated: true, isPrivate: false }, true), ...copy },
+        roster: [], formats, canMakePrivate: true, copy: { ...copySourceFrom({ ...source, rated: true, isPrivate: false }, true), ...copy },
       }));
     const ticked = (html: string, name: string) => new RegExp(`name="${name}" checked=""`).test(html);
     const test = form({ testCopy: true });
@@ -182,8 +182,9 @@ describe("the forms and a copy", () => {
   });
 
   it("ask for the pairs instead of a number of players", () => {
-    const create = renderToStaticMarkup(createElement(SessionForm, { roster: [], copy: copySourceFrom(source, true) }));
+    const create = renderToStaticMarkup(createElement(SessionForm, { roster: [], formats, copy: copySourceFrom(source, true) }));
     const edit = renderToStaticMarkup(createElement(EditForm, {
+      formats,
       session: { ...source, id: "s1", startsAtIso: source.startsAt.toISOString(), courtNames: source.courtNames, teamNames: ["Red", "Blue"], groupPairs: [4, 6], confirmed: 0 },
     }));
     for (const html of [create, edit]) {

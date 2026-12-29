@@ -9,6 +9,8 @@ under Edit until a session starts.
 - A new format for special events, between Fixed partners and Swiss in the list.
   Two named teams; partners rotate inside each; every game is one team against
   the other.
+- Only super admins are offered this format and the one with fixed pairs below, and
+  only they can copy such an event. The server refuses anybody else. PORT.md §6.
 - Create asks for the two names and which team each player is on. The play screen
   gives late arrivals a team, and won't draw until everyone here has one.
 - Eight a side on four courts: seven rounds, seven games each, every teammate

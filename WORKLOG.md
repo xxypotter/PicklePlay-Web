@@ -1,5 +1,31 @@
 # Shared work log
 
+## v2.6, continued: team events are for super admins to set up - Claude, 2026-12-29
+
+Owner request: only super admins should see the two team vs team formats, because an
+event like that takes its own setting up. And the January 17 event can be public.
+
+- `formatsFor` in sessions/copy.ts says which formats somebody may pick. Create and
+  Edit offer those, and both actions refuse any other. A session keeps the format it
+  has, whoever edits it.
+- A finished team event has Copy buttons for super admins only. An admin who opens
+  the copy address anyway gets a blank form.
+- Everything else about these events is as it was. While one is live any admin can
+  still enter scores.
+- The line-up of an event with fixed pairs wraps a long name instead of cutting it
+  off. About 13 characters fit beside the rating on a phone, and 20 are allowed.
+- The v2.6 release note says who sets these events up, in three languages. PORT 4,
+  4.10 and 6; PORT-v2.6; PROJECT.
+- The January 17 event is public on the live site since 2026-12-29, set by a script
+  after a backup; compared with it, one column of one row changed. Anybody signed in
+  can now tap "I'm in" there, which only puts them on the list without a pair.
+- Checks: typecheck, lint and build; 872 unit tests; all 55 dev-database tests, and
+  the new one fails without any one of the three server checks. In a browser at phone
+  width on the development database, with forty made-up players: both forms, the Copy
+  buttons, the line-up, the planned games, the game cards and the standings, as a
+  super admin, an admin and a visitor. Not tried on an iPhone.
+- No migration. Goes to production with the commit that adds this entry.
+
 ## v2.6, continued: Team vs team with fixed pairs - Claude, 2026-12-28
 
 Owner request: the January 17 event. Two teams of 20, each with four fixed pairs in

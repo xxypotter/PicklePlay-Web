@@ -411,6 +411,7 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, cl
     new Map((await db().select().from(signups).where(eq(signups.sessionId, id))).map((s) => [s.playerId, s.side]));
 
   it("team vs team: from the create form to the last round, always one team against the other", async () => {
+    actor = { id: organizer, role: "superadmin" };
     const [red, blue, sub] = [ids.slice(0, 8), ids.slice(8, 16), ids[16]];
     const fields = { title: "Red vs Blue", startsAt: new Date().toISOString(), courtNames: ["1", "2", "3", "4"], maxPlayers: "16" };
     const teams = { format: "versus", teamNames: ["Red", " Blue "], invite: [...red, ...blue], side1: red, side2: blue };
@@ -476,6 +477,7 @@ describe.skipIf(process.env.RUN_DEV_INTEGRATION !== "1")("v1.7 back to setup, cl
   }, 60000);
 
   it("team vs team: a copy with players keeps the teams, and another format drops their names", async () => {
+    actor = { id: organizer, role: "superadmin" };
     const [red, blue] = [ids.slice(2, 6), ids.slice(6, 10)];
     const source = await newSession({ format: "versus", teamNames: ["Red", "Blue"], status: "closed" }, [...red, ...blue]);
     for (const p of [...red, ...blue]) {

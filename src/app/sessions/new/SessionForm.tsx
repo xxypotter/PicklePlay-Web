@@ -10,7 +10,7 @@ import LocationField, { noteForVenue } from "@/components/LocationField";
 import TeamNamesField from "@/components/TeamNamesField";
 import { useT } from "@/lib/i18n/client";
 import MlpTeamCount from "@/components/mlp/MlpTeamCount";
-import { OFFERED_FORMATS, pairsCarryOver, teamsCarryOver, type CopySource } from "@/lib/sessions/copy";
+import { pairsCarryOver, teamsCarryOver, type CopySource, type OfferedFormat } from "@/lib/sessions/copy";
 import { courtsForFormat } from "@/lib/sessions/courts";
 import { playersIn } from "@/lib/sessions/lineup";
 import { sendSessionForm } from "@/lib/sessions/send-form";
@@ -29,10 +29,13 @@ export interface PickablePlayer {
 
 export default function SessionForm({
   roster,
+  formats,
   canMakePrivate = false,
   copy = null,
 }: {
   roster: PickablePlayer[];
+  /** The ones this person may pick. */
+  formats: readonly OfferedFormat[];
   /** Super admin only; the checkbox simply isn't rendered for anyone else. */
   canMakePrivate?: boolean;
   /**
@@ -225,7 +228,7 @@ export default function SessionForm({
         <span className="label">{t("form.formatLabel")}</span>
         <input type="hidden" name="format" value={format} />
         <div className="flex flex-col gap-2">
-          {OFFERED_FORMATS.map((key) => {
+          {formats.map((key) => {
             const on = key === format;
             return (
               <button

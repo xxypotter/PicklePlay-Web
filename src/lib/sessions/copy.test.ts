@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copyRoster, copySourceFrom, pairsCarryOver, teamsCarryOver, type CopiedTeam, type CopyableSession } from "./copy";
+import { copyRoster, copySourceFrom, formatsFor, OFFERED_FORMATS, pairsCarryOver, teamsCarryOver, type CopiedTeam, type CopyableSession } from "./copy";
 
 const base: CopyableSession = {
   title: "Sunday Round Robin",
@@ -12,6 +12,21 @@ const base: CopyableSession = {
   rated: true,
   isPrivate: false,
 };
+
+describe("which formats somebody may pick", () => {
+  const [admin, superAdmin] = (["admin", "superadmin"] as const).map((role) => ({ id: role, role }));
+
+  it("is all of them for a super admin, and all but the team events for an admin", () => {
+    expect(formatsFor(superAdmin)).toEqual(OFFERED_FORMATS);
+    expect(formatsFor(admin)).toEqual(["regular", "opponent", "balanced", "gender", "fixed", "swiss", "mlp", "custom"]);
+  });
+
+  it("includes the one a session has already, for whoever edits it", () => {
+    expect(formatsFor(admin, "versus")).toEqual(["regular", "opponent", "balanced", "gender", "fixed", "versus", "swiss", "mlp", "custom"]);
+    expect(formatsFor(admin, "regular")).toEqual(formatsFor(admin));
+    expect(formatsFor(admin, "king")).toEqual(formatsFor(admin)); // an old enum value
+  });
+});
 
 describe("copySourceFrom", () => {
   it("carries Mini MLP mixed-opponent mode while legacy/new settings default to aligned",()=>{

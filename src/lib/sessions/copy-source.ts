@@ -1,10 +1,16 @@
 import { and, asc, eq } from "drizzle-orm";
-import { canCreatePrivateSession, canSeeSession, type Actor } from "@/lib/auth/policy";
+import {
+  canCreatePrivateSession,
+  canOrganizeTeamEvents,
+  canSeeSession,
+  type Actor,
+} from "@/lib/auth/policy";
 import { getDb } from "@/lib/db";
 import { mlpTeams, players, sessions, signups } from "@/lib/db/schema";
 import { teamLineups } from "@/lib/mlp/rules";
 import { copyRoster, copySourceFrom, type CopiedTeam, type CopySource } from "./copy";
 import { isSeat, type Seat } from "./lineup";
+import { isTeamEvent } from "./versus";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -12,8 +18,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * The session to copy from, if `id` names one this person may see.
  *
  * Anything else — a malformed id, a session that is gone, a private one they
- * are not part of — quietly gives nothing. Saying "you can't copy that" would
- * confirm a private session exists to someone it is hidden from.
+ * are not part of, a team event that isn't theirs to organize — quietly gives
+ * nothing. Saying "you can't copy that" would confirm a private session exists to
+ * someone it is hidden from.
  *
  * Used twice: by the create page to fill the form, and by Create itself to
  * re-read teams and pairs from the source rather than trust them from the
@@ -57,6 +64,7 @@ export async function loadCopySource(
     .where(and(eq(signups.sessionId, id), eq(signups.playerId, me.id), eq(signups.state, "in")))
     .limit(1);
   if (!canSeeSession(me, source, playing.length > 0)) return null;
+  if (isTeamEvent(source.format) && !canOrganizeTeamEvents(me)) return null;
 
   const copy = copySourceFrom(source, canCreatePrivateSession(me));
   if (source.status !== "closed") {

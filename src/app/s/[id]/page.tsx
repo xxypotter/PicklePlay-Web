@@ -10,6 +10,7 @@ import TopBar, { safeFrom } from "@/components/TopBar";
 import {
   canManageSessions,
   canOrganizeSession,
+  canOrganizeTeamEvents,
   canScoreMatch,
   canSeeSession,
   canVoidMatch,
@@ -212,9 +213,14 @@ export default async function SessionPage({
   const organizer = !!me && canOrganizeSession(me, session);
   /*
    * Any admin may copy a finished session — copying only pre-fills the create
-   * form, which any admin can already use — not just the one who ran it.
+   * form, which any admin can already use — not just the one who ran it. Except
+   * a team event, whose format isn't on every admin's form.
    */
-  const canCopy = session.status === "closed" && !!me && canManageSessions(me.role);
+  const canCopy =
+    session.status === "closed" &&
+    !!me &&
+    canManageSessions(me.role) &&
+    (!isTeamEvent(session.format) || canOrganizeTeamEvents(me));
   const canScoreAny = !!me && canScoreMatch(me, session, false);
   const canScoreMine = !!me && canScoreMatch(me, session, true);
   const spotsLeft = Math.max(0, session.maxPlayers - playing.length);

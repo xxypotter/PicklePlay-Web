@@ -10,7 +10,7 @@ import LocationField, { noteForVenue } from "@/components/LocationField";
 import TeamNamesField from "@/components/TeamNamesField";
 import { useT } from "@/lib/i18n/client";
 import MlpTeamCount from "@/components/mlp/MlpTeamCount";
-import { OFFERED_FORMATS } from "@/lib/sessions/copy";
+import type { OfferedFormat } from "@/lib/sessions/copy";
 import { courtsForFormat } from "@/lib/sessions/courts";
 import { sendSessionForm } from "@/lib/sessions/send-form";
 import { isTeamEvent } from "@/lib/sessions/versus";
@@ -34,7 +34,14 @@ export interface EditableSession {
   confirmed: number;
 }
 
-export default function EditForm({ session }: { session: EditableSession }) {
+export default function EditForm({
+  session,
+  formats,
+}: {
+  session: EditableSession;
+  /** The ones this organizer may pick. */
+  formats: readonly OfferedFormat[];
+}) {
   const t = useT();
   const [state, action, pending] = useActionState(updateSessionAction, {} as FormState);
   const [courts, setCourts] = useState(session.courtNames);
@@ -137,7 +144,7 @@ export default function EditForm({ session }: { session: EditableSession }) {
         <span className="label">{t("form.formatLabel")}</span>
         <input type="hidden" name="format" value={format} />
         <div className="flex flex-col gap-2">
-          {OFFERED_FORMATS.map((key) => {
+          {formats.map((key) => {
             const on = key === format;
             return (
               <button

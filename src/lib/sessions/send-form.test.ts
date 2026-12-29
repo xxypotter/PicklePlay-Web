@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import EditForm from "@/app/s/[id]/edit/EditForm";
 import SessionForm from "@/app/sessions/new/SessionForm";
 import { makeT } from "@/lib/i18n/translate";
+import { formatsFor } from "./copy";
 import { sendSessionForm } from "./send-form";
 
 vi.mock("@/lib/i18n/client", () => ({ useT: () => makeT("en") }));
@@ -56,9 +57,30 @@ describe("the create and edit forms", () => {
     maxPlayers: 12, format: "regular", teamNames: null, groupPairs: null, rated: true, isPrivate: null, notes: null, confirmed: 0,
   };
 
+  const formsFor = (role: "admin" | "superadmin", format = "regular") => {
+    const me = { id: "x", role };
+    return [
+      createElement(SessionForm, { roster: [], formats: formatsFor(me) }),
+      createElement(EditForm, { session: { ...session, format }, formats: formatsFor(me, format) }),
+    ].map((form) => renderToStaticMarkup(form));
+  };
+  const cards = (html: string) => [...html.matchAll(/<button[^>]*aria-pressed="(true|false)"[^>]*><span[^>]*>([^<]*)/g)].map((m) => m[2]);
+
+  it("offer team vs team to a super admin only", () => {
+    const teamEvents = ["Team vs team", "Team vs team (pairs)"];
+    for (const html of formsFor("superadmin")) expect(cards(html)).toEqual(expect.arrayContaining(teamEvents));
+    for (const html of formsFor("admin")) {
+      expect(cards(html)).toHaveLength(8);
+      expect(html).not.toContain("Team vs team");
+    }
+    // An admin whose session is a team event already doesn't lose its format by editing the title.
+    expect(cards(formsFor("admin", "versus")[1]).filter((name) => teamEvents.includes(name))).toEqual(["Team vs team"]);
+  });
+
+  const formats = formatsFor({ id: "x", role: "admin" });
   it.each([
-    ["create", createElement(SessionForm, { roster: [] })],
-    ["edit", createElement(EditForm, { session })],
+    ["create", createElement(SessionForm, { roster: [], formats })],
+    ["edit", createElement(EditForm, { session, formats })],
   ])("%s keeps what was typed after a refusal, and sends what it shows after Back", (_, form) => {
     const tag = renderToStaticMarkup(form).match(/<form[^>]*>/)![0].toLowerCase();
     expect(tag).not.toContain("action="); // React empties a form that has one.

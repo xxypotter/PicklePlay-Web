@@ -13,6 +13,7 @@ import {
   canManageSessions,
   canManageSignups,
   canOrganizeSession,
+  canOrganizeTeamEvents,
   canRecomputeRatings,
   canResetPin,
   canRunBackup,
@@ -115,6 +116,10 @@ describe("who may organize a session", () => {
     expect(canOrganizeSession(OTHER_ADMIN, session("open", null))).toBe(false);
     expect(canOrganizeSession(OWNER, session("open", null))).toBe(false);
     expect(canOrganizeSession(SUPER, session("open", null))).toBe(true);
+  });
+
+  it("leaves team events to the super admin", () => {
+    expect([SUPER, OWNER, OTHER_ADMIN, PLAYER].map(canOrganizeTeamEvents)).toEqual([true, false, false, false]);
   });
 });
 
