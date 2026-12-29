@@ -1,7 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import TopBar, { safeFrom } from "@/components/TopBar";
-import { canOrganizeSession } from "@/lib/auth/policy";
+import { canCreatePrivateSession, canOrganizeSession } from "@/lib/auth/policy";
 import { getCurrentPlayer } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { sortByUsername } from "@/lib/players/sort";
@@ -88,7 +88,9 @@ export default async function EditSessionPage({
                 maxPlayers: session.maxPlayers,
                 format: session.format,
                 teamNames: session.teamNames,
+                groupPairs: session.groupPairs,
                 rated: session.rated,
+                isPrivate: canCreatePrivateSession(me) ? session.isPrivate : null,
                 notes: session.notes,
                 confirmed,
               }}

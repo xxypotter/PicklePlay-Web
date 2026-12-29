@@ -12,6 +12,7 @@ import {
   saveScoreAction,
   voidMatchAction,
 } from "@/lib/sessions/play-actions";
+import PairLabel from "./PairLabel";
 
 export interface MatchCardData {
   id: string;
@@ -24,6 +25,8 @@ export interface MatchCardData {
   voided?: boolean;
   /** "Semi-final 1", "Gold final" — absent for an ordinary round-robin game. */
   stageLabel?: string | null;
+  /** Team vs team with fixed pairs: which pair each side is, ["A1", "A3"]. */
+  pairs?: readonly [string, string] | null;
 }
 
 const MAX_SCORE = 99;
@@ -66,6 +69,19 @@ export default function MatchCard({
   const { run, pending: voiding, error: voidError } = useServerAction();
   const [a, setA] = useState(String(match.scoreA ?? 0));
   const [b, setB] = useState(String(match.scoreB ?? 0));
+
+  /*
+   * A score also arrives from other phones, and the boxes have to follow it.
+   * While they stayed at 0–0, the organizer's card for a game somebody else had
+   * just scored offered "Clear score", one tap away from losing the result.
+   */
+  const saved = `${match.scoreA}-${match.scoreB}`;
+  const [shown, setShown] = useState(saved);
+  if (saved !== shown) {
+    setShown(saved);
+    setA(String(match.scoreA ?? 0));
+    setB(String(match.scoreB ?? 0));
+  }
 
   const na = Number.parseInt(a, 10);
   const nb = Number.parseInt(b, 10);
@@ -158,6 +174,7 @@ export default function MatchCard({
           <Side
             key={side.key}
             team={teamNames?.[side.key === "A" ? 0 : 1]}
+            pair={match.pairs?.[side.key === "A" ? 0 : 1]}
             players={side.players}
             meId={meId}
             value={side.value}
@@ -216,6 +233,7 @@ export default function MatchCard({
 
 function Side({
   team,
+  pair,
   players,
   meId,
   value,
@@ -225,6 +243,7 @@ function Side({
   t,
 }: {
   team?: string;
+  pair?: string;
   players: RoundPlayer[];
   meId?: string;
   value: string;
@@ -248,7 +267,7 @@ function Side({
         not grow.
       */}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        {team ? <span className="truncate text-xs text-[var(--muted)]">{team}</span> : null}
+        {team ? <PairLabel team={team} pair={pair} className="text-xs text-[var(--muted)]" /> : null}
         {players.map((p) => (
           <div key={p.id} className="flex min-w-0 items-center gap-1.5">
             <Avatar username={p.username} avatar={p.avatar} size={20} />

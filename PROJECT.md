@@ -126,6 +126,16 @@ the code that depends on them, after backup and development validation.
   play/TeamPicker.tsx, components/TeamNamesField.tsx. In its matches a1 and a2
   are always team 1. The list of formats on offer is OFFERED_FORMATS in
   sessions/copy.ts, for both forms and both actions. PORT §4.10.
+- v2.6, continued (same day): format `versus_pairs`, "Team vs team (pairs)": the
+  same event with fixed pairs, in Group A and optionally Group B. Migration 0023,
+  additive: the enum value, sessions.group_pairs, signups.group_no and seat_no
+  with a unique index, matches.pair_game. The timetable (matchmaking/
+  pair-games.ts) follows from the size and the courts alone and must not change
+  from one release to the next. Never draw or edit these games by hand:
+  sessions/pair-draw.ts syncPairGames makes them follow the pairs, and every
+  action that changes a pair or clears a score calls it. Rules shared by server
+  and screens: sessions/lineup.ts. Screens: play/PairSetup.tsx, play/PairDraw.tsx,
+  PairLineup, PairTimetable and PairStandings in app/s/[id]/. PORT §4.11.
 - v2.6: anything a chat app reads (sessions/share.ts) is formatted in the club's
   time zone. The server runs on UTC, and only pages correct themselves in the
   browser (components/LocalDateTime.tsx).
@@ -193,6 +203,7 @@ individual games). Margin versus expectation drives personal ratings, so a close
 loss can gain rating. Reliability declarations remain as previously approved;
 changing their policy is not part of v1.7. Automatic closure is 48h after startsAt,
 or after createdAt if that is later.
-Player capacity normally follows courts (6 per court), maximum 4 courts.
+Player capacity normally follows courts (6 per court), maximum 4 courts. Team vs
+team with fixed pairs follows its pairs instead, on up to 6 courts.
 Mini MLP permits 4–6 courts, still capped at 4/5/6 four-player teams; Swiss
 permits 4–6 courts for 12–24 players (6–12 pairs).

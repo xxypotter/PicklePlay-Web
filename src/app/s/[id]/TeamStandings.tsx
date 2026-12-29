@@ -1,6 +1,7 @@
 import Avatar from "@/components/Avatar";
 import { getT } from "@/lib/i18n/server";
 import type { TeamRow } from "@/lib/sessions/team-view";
+import PairLabel from "./PairLabel";
 
 const MEDALS = ["🥇", "🥈", "🥉"];
 
@@ -19,10 +20,13 @@ const MEDALS = ["🥇", "🥈", "🥉"];
 export default async function TeamStandings({
   rows,
   meId,
+  teamNames,
   locale,
 }: {
   rows: TeamRow[];
   meId?: string;
+  /** Team vs team: what the two teams are called, to say whose pair each row is. */
+  teamNames?: readonly [string, string];
   locale?: string | null;
 }) {
   const t = await getT(locale);
@@ -43,7 +47,7 @@ export default async function TeamStandings({
     <section className="card-tight overflow-hidden">
       <div className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-3 text-xs text-[var(--muted)]">
         <span className="w-7 shrink-0">{t("standings.rank")}</span>
-        <span className="flex-1">{t("standings.team")}</span>
+        <span className="flex-1">{t(teamNames ? "pairs.title" : "standings.team")}</span>
         <span className="w-12 text-center">{t("standings.wl")}</span>
         <span className="w-10 text-right">{t("standings.diff")}</span>
       </div>
@@ -82,9 +86,22 @@ export default async function TeamStandings({
                   ))}
                 </div>
 
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                  {r.players.map((p) => p.username).join(" + ")}
-                </span>
+                {r.pair && teamNames ? (
+                  <span className="min-w-0 flex-1">
+                    <PairLabel
+                      team={teamNames[r.pair.side - 1]}
+                      pair={r.pair.name}
+                      className="text-xs text-[var(--muted)]"
+                    />
+                    {r.players.map((p) => (
+                      <span key={p.id} className="block truncate text-sm font-medium">{p.username}</span>
+                    ))}
+                  </span>
+                ) : (
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                    {r.players.map((p) => p.username).join(" + ")}
+                  </span>
+                )}
 
                 <span className="w-12 shrink-0 text-center text-sm tabular-nums">
                   <span className="font-semibold text-[var(--accent)]">{r.wins}</span>

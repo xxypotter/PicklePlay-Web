@@ -70,6 +70,7 @@ export const formatEnum = pgEnum("session_format", [
   "swiss",
   "opponent",
   "versus",
+  "versus_pairs",
 ]);
 
 // ---------------------------------------------------------------------------
@@ -194,6 +195,11 @@ export const sessions = pgTable(
      * shows as "Team 1" or "Team 2" in the reader's own language.
      */
     teamNames: text("team_names").array(),
+    /**
+     * Team vs team with fixed pairs only: how many pairs each team has in Group A
+     * and, if there is one, in Group B. {4,6} is ten pairs a side.
+     */
+    groupPairs: integer("group_pairs").array(),
     /** False for a casual night that shouldn't touch anyone's rating. */
     rated: boolean("rated").notNull().default(true),
     /**
@@ -249,9 +255,19 @@ export const signups = pgTable(
     partnerId: uuid("partner_id").references(() => players.id, { onDelete: "set null" }),
     /** Team vs team only: 1 or 2, or null until the organizer has picked. */
     side: integer("side").$type<1 | 2>(),
+    /**
+     * With fixed pairs also where in the team: group 1 or 2, and a seat in it.
+     * Seats 1 and 2 are that group's first pair, 3 and 4 its second. One seat holds
+     * one player (see the index), so a pair can never end up with three.
+     */
+    groupNo: integer("group_no"),
+    seatNo: integer("seat_no"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("signups_session_player_idx").on(t.sessionId, t.playerId)],
+  (t) => [
+    uniqueIndex("signups_session_player_idx").on(t.sessionId, t.playerId),
+    uniqueIndex("signups_seat_idx").on(t.sessionId, t.side, t.groupNo, t.seatNo),
+  ],
 );
 
 export const rounds = pgTable(
@@ -319,6 +335,12 @@ export const matches = pgTable(
     mlpTieId: uuid("mlp_tie_id").references(() => mlpTies.id, { onDelete: "cascade" }),
     /** women | men | mixed1 | mixed2; null for every older format. */
     mlpGame: text("mlp_game"),
+    /**
+     * Team vs team with fixed pairs: "A1-A3" is team 1's A1 against team 2's A3.
+     * Kept with the game, so it still counts for that pair after a substitute has
+     * taken somebody's seat.
+     */
+    pairGame: text("pair_game"),
 
     /** In team vs team, a1 and a2 are always from team 1 and b1 and b2 from team 2. */
     a1: uuid("a1").notNull().references(() => players.id),

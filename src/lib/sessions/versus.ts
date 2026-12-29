@@ -9,6 +9,9 @@ import type { T, Values } from "@/lib/i18n/translate";
 import type { Side } from "@/lib/matchmaking/generator";
 import type { CurrentRound } from "./queries";
 
+/** Two teams against each other: partners rotate in one format, and are fixed in the other. */
+export const isTeamEvent = (format: string): boolean => format === "versus" || format === "versus_pairs";
+
 export const TEAM_NAME_MAX = 20;
 
 const tidy = (name: string) => name.normalize("NFKC").replace(/\s+/g, " ").trim();

@@ -73,7 +73,8 @@ One row at signup, plus any later self re-seed or admin correction.
 `rated` (false = casual, no rating change), `is_private`, `status`
 (`draft`\|`open`\|`live`\|`closed`), `notes?`, `created_by`. v1.9 adds
 `swiss_seeded` (Swiss: was round 1 seeded by rating). v2.6 adds `team_names?`
-(text array: the two names in team vs team, null in every other format).
+(text array: the two names in team vs team, null in every other format) and
+`group_pairs?` (int array: how many fixed pairs each team has per group, §4.11).
 
 ### swiss_byes, swiss_playoff_games (v1.9)
 A bye row per Swiss round with one (`round_id` unique, two player ids; cascades
@@ -84,8 +85,10 @@ with its round). A role row per Swiss playoff match (`match_id` primary key,
 `session_id`, `player_id`, `state` (`in`\|`waitlist`\|`out`), `waitlist_pos?`,
 `added_by_organizer`, `attended` (default **true** — organizers only un-tick
 no-shows), `partner_id?` (fixed-partner pairing; both rows point at each other),
-`side?` (v2.6, team vs team: 1 or 2, null until the player has a team).
-Unique on `(session_id, player_id)`.
+`side?` (v2.6, team vs team: 1 or 2, null until the player has a team),
+`group_no?` and `seat_no?` (v2.6, team vs team with fixed pairs, §4.11).
+Unique on `(session_id, player_id)` and on `(session_id, side, group_no,
+seat_no)`: a seat holds one player.
 
 ### rounds
 `session_id`, `index` (1-based), `state`, `stage`
@@ -96,7 +99,14 @@ round robin that seeded it — seeding reads `robin` results only.
 ### matches
 `session_id?`, `round_id?`, `court_no?`, `a1 a2 b1 b2` (player ids — **always
 exactly four**), `score_a?`, `score_b?`, `status`
-(`scheduled`\|`completed`\|`void`), `entered_by?`, `played_at`, `edited_at?`.
+(`scheduled`\|`completed`\|`void`), `entered_by?`, `played_at`, `edited_at?`,
+`pair_game?` (v2.6, §4.11).
+
+`played_at` is when the match was drawn, and ratings are replayed by it alone. So
+each round of a draw is a millisecond later than the one before (v2.6). With one
+time for the whole draw, which game counted first was up to the database. And a
+game must not be earlier than the first rating of anybody in it, or that rating
+replaces what the game did to them; see §4.11 for where that could happen.
 
 Voided matches are kept, not deleted, so history stays auditable; the recompute
 skips anything that isn't `completed`.
@@ -410,12 +420,12 @@ value: they are entering their DUPR, which is a different number.
 
 ## 4. Match formats and the generators
 
-Nine formats offered: **regular**, **partner once, face twice**, **balanced**,
-**gender**, **fixed**, **team vs team**, **Swiss**, **Mini MLP**, **custom** — in
-that order in the picker (v1.8 moved Mini MLP above custom; v1.9 added Swiss
-above Mini MLP; v2.4 added partner once, face twice, §4.9, under regular; v2.6
-added team vs team, §4.10, under fixed). Mini MLP uses the dedicated team model
-in §16; Swiss is §4.8.
+Ten formats offered: **regular**, **partner once, face twice**, **balanced**,
+**gender**, **fixed**, **team vs team**, **team vs team (pairs)**, **Swiss**,
+**Mini MLP**, **custom** — in that order in the picker (v1.8 moved Mini MLP above
+custom; v1.9 added Swiss above Mini MLP; v2.4 added partner once, face twice,
+§4.9, under regular; v2.6 added both team vs team formats, §4.10 and §4.11, under
+fixed). Mini MLP uses the dedicated team model in §16; Swiss is §4.8.
 (`king`, `social`, `manual` exist in the enum for old rows; don't offer them.)
 
 Common shape: a round holds one match per court in use;
@@ -867,6 +877,69 @@ score: `src/lib/sessions/versus.ts`.
   1 first), and in a shared link once the session is finished.
 - **Copying** brings the names; Copy with players also brings the teams.
 
+### 4.11 Team vs team with fixed pairs (v2.6)
+
+Enum value `versus_pairs` (migration 0023), "Team vs team (pairs)" on screen. The
+same kind of event when partners are fixed: each team has the same number of pairs
+in Group A and, if there is one, in Group B, and every pair meets each pair in the
+other team's same group once. Names, the score by team and "`a1 a2` is team 1" are
+as in §4.10. Timetable: `src/lib/matchmaking/pair-games.ts`; who is in which pair:
+`src/lib/sessions/lineup.ts`; the games: `src/lib/sessions/pair-draw.ts`.
+
+- **The size** is `sessions.group_pairs`, 1–8 pairs a group: `{4,6}` is four pairs
+  in Group A and six in Group B, on each team. Players (40), games (4² + 6² = 52)
+  and rounds follow, so the forms show those three numbers instead of asking.
+  One to six courts.
+- **A seat** is `signups.side`, `group_no` and `seat_no`. Seats 1 and 2 are the
+  group's first pair, 3 and 4 its second. On screen: "Red A1".
+- **The timetable follows from the size and the courts alone.** As few rounds as
+  they allow, `max(ceil(games / courts), pairs in the larger group)`; nobody plays
+  three rounds running if it can be helped, and twice running is rare and shared
+  out; nobody waits long, starts late or is done early; a short round comes last;
+  and a pair that plays twice running stays on its court where it can. The same
+  size always gives the same timetable, so people see it before there is a single
+  name, and **it must not change from one release to the next** (a test holds it).
+- **Courts don't wait for each other.** The match list says so: "When a court is
+  free, start its next game." In a simulation of 4 + 6 pairs on five courts with
+  games of 13 minutes, that takes 170 minutes; waiting for every round takes 202.
+- **4 + 6 pairs on five courts** is a stored table (`FOUR_AND_SIX`): eleven rounds,
+  Group A all at once in rounds 2, 5, 7 and 9, each Group B pair twice running
+  exactly once and nine times out of twelve on the same court, nobody waits more
+  than two rounds, and 1 v 1 and 2 v 2 come last.
+  Every other size is simulated annealing, half a second at most, and remembered.
+- **Games follow the pairs** (`syncPairGames`). Every game has its own place in the
+  timetable and keeps its name in `matches.pair_game`: "A1-A3" is team 1's A1
+  against team 2's A3. It is there as long as both pairs are complete, and played
+  by whoever is in them now. A result freezes it. So a pair that fills up late
+  finds its games in their places, a substitute has all that is left for the pair,
+  a cleared score puts the pair's current players in, and nobody else's game ever
+  moves. The first try drew the unplayed rounds again instead: every late pair
+  would have moved games people were already waiting for.
+- **When somebody comes into a game, every unplayed game gets a new `played_at`**,
+  each round a millisecond after the one before. Otherwise a player who signed up
+  after the draw would have games from before their first rating.
+- **After the end nobody can be moved**, so a score cleared then leaves the game
+  with the four who played it.
+- **Changing who plays.** Tap a seat and pick a name. Somebody who isn't signed up
+  is signed up; two people who both have a seat swap; a seat can be opened, which
+  takes the pair's unplayed games off until somebody is in. Refused: a player who
+  has a result for the other team, even a voided one, because it can be restored;
+  and a seat that changed on another phone in the
+  meantime (the request says who was seen in it). A seated player with games can't
+  leave on their own; the organizer gives the seat to somebody else first. A game
+  that is over but has no score yet still follows the pair, so the screen asks to
+  enter finished scores before putting a substitute in.
+- **There is nothing else to draw**: adding, rebuilding and discarding rounds,
+  rounds by hand and medal rounds are refused.
+- **Round numbers are the timetable's** (elsewhere they are positions, §5).
+- **Standings**: the score by team, then each group with its own score and its
+  pairs by wins, point difference, points scored. A record belongs to the pair,
+  whoever played for it.
+- **Copying** brings the size and the names; with players also everyone's seat.
+  Whoever has a seat comes first, so nobody in a pair ends up on the waitlist.
+- **The play console shows the match list from Matchups** once the games are drawn,
+  with its "Hide scored matches" box: fifty score cards were 23 phone screens.
+
 ## 5. Session lifecycle
 
 ```
@@ -896,6 +969,12 @@ needs two pairs** before any round is built; the request is refused rather than
 stored as an empty round. **Discarding a round** is only offered on a live
 session. **Round numbers on screen are positions**, 1 to however many there are;
 the stored index can have gaps after a round in the middle is removed.
+
+**Test copy** (v2.6). While a session hasn't ended its organizer can make one,
+because people were testing on the real event, and a test score moves real ratings.
+It is Copy with players, with "Test:" before the title, the same date if that is
+still ahead, not rated, and private when a super admin makes it. Its players do see
+it on their Home, so the form says to delete it afterwards.
 
 A session auto-closes **48 hours** after its start time, or after it was created
 if that is later, so a night nobody ended doesn't linger in Upcoming. (Counting
@@ -1022,6 +1101,10 @@ Superadmin-only flag. The session appears in Upcoming and History **only** for
 the superadmin and the people playing in it, and a direct link 404s for anyone
 else — otherwise "hidden" would just mean "unlisted".
 
+It can be changed under Edit until the session starts (v2.6). The Session tab says
+that a session is private, and the play console shows "Casual" and "Private" over
+the Start button, because starting locks both.
+
 It hides the *event*, not its consequences: matches still rate, players still
 see them in their own record, rankings still move. Anything wider would be a way
 to play games that quietly counted.
@@ -1134,6 +1217,17 @@ Three separate things were needed, and all three matter:
 
 Reconcile in place rather than remounting — a full reload courtside loses scroll
 position and any half-entered score.
+
+**The score boxes have to follow too** (v2.6). They start from the saved score and
+then belong to the person typing, so when a score came in from another phone the
+organizer's card still said 0–0. With a result behind it, 0–0 means "take this score
+back", and the button said so: one tap from losing it. Now a new saved score
+replaces what is in the boxes; a refresh without one leaves a half-typed score alone.
+
+**Your own face comes first** in the strip of players over the match list (v2.6).
+
+Send each player's photo once a page, not once a game. With 40 players the same few
+photos were most of every refresh.
 
 ### Who can't sign in (2026-12-24)
 
@@ -1391,6 +1485,8 @@ Each of these was a real bug found in production.
     of twenty matches instead of concentrated in a few, which is why the first
     gender-balanced night was also the most one-sided. Check what a rule does
     to the distribution, not just to the rule. §4.4.
+18. **A form that copies a saved value has to follow it.** The copy in the score
+    boxes outlived the value, and an old 0–0 turned into "clear this score". §7.
 
 ---
 

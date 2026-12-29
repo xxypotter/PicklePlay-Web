@@ -1,5 +1,61 @@
 # Shared work log
 
+## v2.6, continued: Team vs team with fixed pairs - Claude, 2026-12-28
+
+Owner request: the January 17 event. Two teams of 20, each with four fixed pairs in
+Group A and six in Group B; every pair plays each pair in the other team's same
+group; five courts, three hours; names still open.
+
+- New format `versus_pairs`, "Team vs team (pairs)". Migration 0023, additive: the
+  enum value, sessions.group_pairs, signups.group_no and seat_no with a unique
+  index, matches.pair_game. PORT §4.11 has the rules.
+- 52 games in eleven rounds. The timetable is known before there are any names and
+  never moves: a late pair finds its games in their places, a substitute takes over
+  what is left, and nobody else's game changes. It is a stored table for this size
+  and a search for every other one, 1-8 pairs a group on 1-6 courts.
+- A score card kept the score it had opened with. When a result came in from another
+  phone, an organizer's card went on saying 0-0 and its button said "Clear score".
+  That was on the live site in every format. The boxes now follow a new score, and a
+  half-typed one still survives a refresh. The audit log has six cleared scores in
+  all, every one in a test session.
+- Each round of a draw is now timed a millisecond after the one before, in every
+  format. Ratings replay by time alone, and the order inside one draw was up to the
+  database.
+- New for every format: "Test copy" on a session that hasn't ended, not rated and
+  apart from the real one, because people were testing on the real event; "private"
+  can be changed under Edit until the start; the play console says which session it
+  is and, before Start, that it is casual or private; your own face comes first over
+  the match list; photos are sent once a page instead of once a game.
+- Three independent reviews, with their own scripts on the development database: the
+  rules and data, the screens on a phone, and 101 simulated event days with 5,891
+  actions. Fixed before release, each with a test that fails without the fix: the
+  games of somebody who signed up after the draw were timed before their first
+  rating, which would have undone what they won or lost in a rated event; a score
+  cleared after the end could take the game away for good; a voided result didn't
+  keep a player on their team; a copy could put a seated player on the waitlist.
+  Also from the reviews: fifteen things on the screens; the play console now has the
+  match list that can hide scored games; on four courts one pair's first game was in
+  round 7, now nobody starts after round 3; and courts dealt so that a pair playing
+  twice running seldom changes court.
+- For the day: eleven rounds in three hours leave 16 minutes each, and the group's
+  quickest nights took 17. If each court goes on by itself instead of waiting for
+  the round, 13-minute games take 170 minutes instead of 202. The screens say so
+  now. A sixth court would make it nine rounds.
+- Known and left: a finished game without a score still follows the pair, so scores
+  come before substitutes, which the screen says; a visitor who isn't signed in gets
+  a plain 404 for a private session's link.
+- **Don't roll back while such an event exists.** The older version would offer to
+  draw it as a regular night and mix the teams. Delete the event first. And don't
+  ship a change to matchmaking/pair-games.ts while one is drawn.
+- Release note in three languages. PORT 2, 4, 4.11, 5, 7 and 16; PORT-v2.6; PROJECT.
+- Checks: typecheck, lint and build; 868 unit tests; all 54 dev-database tests. In a
+  browser at phone width on the development database, forty made-up players: an
+  event with every name open, a test copy, start, 52 games drawn, scores from the
+  play console with scored games hidden, a substitute after five rounds, an open
+  pair to the end and the event ended; English, both Chinese versions, light and
+  dark, 320 px wide, long team names; the refusals on a production build. Not tried
+  on an iPhone.
+
 ## v2.6: Team vs team, for special events - Claude, 2026-12-28
 
 Owner request: a format for tournaments between two groups, scored and ranked by

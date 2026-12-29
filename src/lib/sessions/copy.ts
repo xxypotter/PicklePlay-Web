@@ -16,16 +16,19 @@ import type { Side } from "@/lib/matchmaking/generator";
 import { validateTeams } from "@/lib/mlp/rules";
 
 /** The formats both forms offer, in this order, and all the server accepts. Anything else is an old enum value. */
-export const OFFERED_FORMATS = ["regular", "opponent", "balanced", "gender", "fixed", "versus", "swiss", "mlp", "custom"] as const;
+export const OFFERED_FORMATS = ["regular", "opponent", "balanced", "gender", "fixed", "versus", "versus_pairs", "swiss", "mlp", "custom"] as const;
 export type OfferedFormat = (typeof OFFERED_FORMATS)[number];
 
 import { maxCourtsFor, PLAYERS_PER_COURT } from "./limits";
+import { isSeat, playersIn, type Seat } from "./lineup";
+import { isTeamEvent } from "./versus";
 export { MAX_COURTS, PLAYERS_PER_COURT } from "./limits";
 const MIN_PLAYERS = 4;
 
 export interface CopyableSession {
   mlpRandomMixed?: boolean;
   teamNames?: string[] | null;
+  groupPairs?: number[] | null;
   title: string;
   location: string | null;
   startsAt: Date;
@@ -42,8 +45,17 @@ export interface CopySource {
   mlpRandomMixed?: boolean;
   /** Team vs team source: what its two teams were called. */
   teamNames?: string[];
+  /** Team vs team with fixed pairs: how many pairs each team had per group. */
+  groupPairs?: number[];
   title: string;
   location: string;
+  /**
+   * The source hasn't ended, so this is a copy to try things out on: it says so in
+   * its title, and starts out not rated and, where that can be chosen, private.
+   */
+  testCopy?: boolean;
+  /** The source still lies ahead, so a copy to test with keeps its date. */
+  keepDate?: boolean;
   /** The source's start, as ISO. The form works out the new date from it. */
   startsAt: string;
   courts: string[];
@@ -62,6 +74,8 @@ export interface CopySource {
   pairs?: Array<[string, string]>;
   /** Team vs team source, copied with players: who was on which team. */
   sides?: Record<string, Side>;
+  /** The same with fixed pairs: who sat where. */
+  seats?: Record<string, Seat>;
 }
 
 export interface CopiedTeam {
@@ -134,6 +148,20 @@ export function pairsCarryOver(
   return kept;
 }
 
+/** Copied seats of confirmed players, as far as the new event still has them. */
+export function seatsCarryOver(
+  seats: Readonly<Record<string, Seat>> | undefined,
+  groupPairs: readonly number[] | null,
+  maxPlayers: number,
+  invited: readonly string[],
+): Record<string, Seat> {
+  if (!seats || !groupPairs) return {};
+  const confirmed = confirmedOf(invited, maxPlayers);
+  return Object.fromEntries(
+    Object.entries(seats).filter(([id, seat]) => confirmed.has(id) && isSeat(groupPairs, seat)),
+  );
+}
+
 export function copySourceFrom(
   session: CopyableSession,
   /** May this user create a private session? Only then does "private" carry over. */
@@ -153,14 +181,17 @@ export function copySourceFrom(
      * raises it to fit — and copying that as-is would open the form already
      * showing an error the organizer did not make.
      */
-    maxPlayers: Math.min(Math.max(session.maxPlayers, MIN_PLAYERS), seatCap),
+    maxPlayers: session.groupPairs
+      ? playersIn(session.groupPairs)
+      : Math.min(Math.max(session.maxPlayers, MIN_PLAYERS), seatCap),
     // An old session may carry a format the form no longer offers.
     format: (OFFERED_FORMATS as readonly string[]).includes(session.format)
       ? (session.format as CopySource["format"])
       : "regular",
     notes: session.notes ?? "",
     ...(session.format==="mlp"?{mlpRandomMixed:session.mlpRandomMixed??false}:{}),
-    ...(session.format === "versus" ? { teamNames: session.teamNames ?? [] } : {}),
+    ...(isTeamEvent(session.format) ? { teamNames: session.teamNames ?? [] } : {}),
+    ...(session.groupPairs ? { groupPairs: session.groupPairs } : {}),
     rated: session.rated,
     // Private is the super admin's alone; anyone else's copy is simply public.
     isPrivate: canMakePrivate && session.isPrivate,

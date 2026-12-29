@@ -11,7 +11,9 @@ import { getDb } from "@/lib/db";
 import { sessions, signups } from "@/lib/db/schema";
 import { OFFERED_FORMATS, type OfferedFormat } from "./copy";
 import { courtProblem, courtsFrom } from "./courts";
-import { teamNamesFrom, teamNamesProblem } from "./versus";
+import { groupPairsFrom, playersIn } from "./lineup";
+import { isTeamEvent, teamNamesFrom, teamNamesProblem } from "./versus";
+import { canCreatePrivateSession } from "@/lib/auth/policy";
 import { requireOrganizer } from "./guards";
 import { getT } from "@/lib/i18n/server";
 import { validMlpConfig } from "@/lib/mlp/rules";
@@ -37,7 +39,7 @@ export async function updateSessionAction(
   const db = getDb();
 
   const sessionId = str(formData, "sessionId");
-  await requireOrganizer(sessionId);
+  const { me } = await requireOrganizer(sessionId);
 
   const found = await db
     .select({ status: sessions.status })
@@ -66,11 +68,23 @@ export async function updateSessionAction(
   const problem = courtProblem(courtNames, maxCourtsFor(format));
   if (problem) return { error: t(...problem), field: "courtNames" };
 
+  // Fixed pairs on two teams: how many can play follows from the pairs.
+  const groupPairs = format === "versus_pairs" ? groupPairsFrom(formData) : null;
+  if (format === "versus_pairs" && !groupPairs) return { error: t("err.groupPairs"), field: "groupPairs" };
+
+  // Lowering the cap below the confirmed roster would silently drop people.
+  const [{ count }] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(signups)
+    .where(and(eq(signups.sessionId, sessionId), eq(signups.state, "in")));
+
   const courtCount = courtNames.length;
   const seatCap = courtCount * PLAYERS_PER_COURT;
-  const maxPlayers = Number(str(formData, "maxPlayers"));
+  const maxPlayers = groupPairs
+    ? Math.max(playersIn(groupPairs), count)
+    : Number(str(formData, "maxPlayers"));
 
-  if (!Number.isInteger(maxPlayers) || maxPlayers < 4 || maxPlayers > seatCap) {
+  if (!groupPairs && (!Number.isInteger(maxPlayers) || maxPlayers < 4 || maxPlayers > seatCap)) {
     return {
       error: t.plural("err.maxPlayersRange", courtCount, {
         cap: seatCap,
@@ -79,12 +93,6 @@ export async function updateSessionAction(
       field: "maxPlayers",
     };
   }
-
-  // Lowering the cap below the confirmed roster would silently drop people.
-  const [{ count }] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(signups)
-    .where(and(eq(signups.sessionId, sessionId), eq(signups.state, "in")));
 
   if (maxPlayers < count) {
     return {
@@ -96,7 +104,7 @@ export async function updateSessionAction(
   if (format === "mlp" && !validMlpConfig(courtCount,maxPlayers)) return { error: t("mlp.error.setup") };
   if (format === "swiss" && !validSwissConfig(courtCount,maxPlayers)) return { error: t("swiss.error.setup") };
 
-  const teamNames = format === "versus" ? teamNamesFrom(formData) : null;
+  const teamNames = isTeamEvent(format) ? teamNamesFrom(formData) : null;
   const badNames = teamNames && teamNamesProblem(teamNames);
   if (badNames) return { error: t(...badNames), field: "teamNames" };
 
@@ -119,7 +127,12 @@ export async function updateSessionAction(
         maxPlayers,
         format,
         teamNames,
+        groupPairs,
         rated: formData.get("rated") !== null,
+        // Only when the form had the box: without it, no tick says nothing.
+        ...(formData.get("asksPrivate") !== null && canCreatePrivateSession(me)
+          ? { isPrivate: formData.get("isPrivate") !== null }
+          : {}),
         notes: str(formData, "notes") || null,
       })
       .where(and(eq(sessions.id, sessionId), eq(sessions.status, "open")))

@@ -6,6 +6,7 @@ import type { PlayoffKind } from "@/lib/swiss/engine";
 import { getT } from "@/lib/i18n/server";
 import type { T } from "@/lib/i18n/translate";
 import { courtTitle } from "./courts";
+import { pairNamesOf } from "./lineup";
 
 /** Courts are stored by index; the name comes from the session. */
 export function courtLabel(t: T, courtNames: string[], courtNo: number | null): string {
@@ -42,6 +43,8 @@ export interface RoundMatch {
   stageLabel: string | null;
   /** Drawn beyond the last court: it starts on whichever court frees up first. */
   waiting?: boolean;
+  /** Team vs team with fixed pairs: what the two pairs are called, like ["A1", "A3"]. */
+  pairs?: [string, string] | null;
 }
 
 export interface CurrentRound {
@@ -86,6 +89,7 @@ export async function getAllRounds(
         roundId: matches.roundId,
         courtNo: matches.courtNo,
         mlpGame: matches.mlpGame,
+        pairGame: matches.pairGame,
         mixedCrossed: mlpTies.mixedCrossed,
         swissKind: swissPlayoffGames.kind,
         swissPlace: swissPlayoffGames.place,
@@ -116,12 +120,10 @@ export async function getAllRounds(
         .from(players)
         .where(inArray(players.id, [...ids]))
     : [];
-  const byId = new Map(nameRows.map((n) => [n.id, n]));
-  const person = (id: string): RoundPlayer => ({
-    id,
-    username: byId.get(id)?.username ?? "?",
-    avatar: byId.get(id)?.avatar ?? null,
-  });
+  // One object for each player, whatever the number of games: the page sends an
+  // object once, and a photo with every game made each refresh many times bigger.
+  const byId = new Map<string, RoundPlayer>(nameRows.map((n) => [n.id, n]));
+  const person = (id: string): RoundPlayer => byId.get(id) ?? { id, username: "?", avatar: null };
 
   /*
    * Court order is the bracket order: the first semi-final is the one the top
@@ -143,8 +145,9 @@ export async function getAllRounds(
     return {
     id: round.id,
     // Its place in the list, not the stored index: that has gaps once a round in
-    // the middle is removed, and a night then read "Round 8" first.
-    index: nth + 1,
+    // the middle is removed, and a night then read "Round 8" first. With fixed
+    // pairs on two teams it is the round of the timetable everybody has seen.
+    index: inRound.some((m) => m.pairGame) ? round.index : nth + 1,
     stage: round.stage,
     title: swissPlayoff ? t("swiss.playoffRound", { n: round.stage === "semifinal" ? 1 : 2 }) : null,
     matches: inRound
@@ -160,6 +163,7 @@ export async function getAllRounds(
         courtNo: r.courtNo,
         courtLabel: waiting ? t("schedule.nextCourt") : courtLabel(t, courtNames, r.courtNo),
         waiting,
+        pairs: r.pairGame ? pairNamesOf(r.pairGame) : null,
         teamA: [person(r.a1), person(r.a2)],
         teamB: [person(r.b1), person(r.b2)],
         scoreA: r.scoreA,

@@ -650,19 +650,22 @@ export function AddPlayers({
 export function StartSessionButton({
   sessionId,
   attendingCount,
+  blocked = null,
 }: {
   sessionId: string;
   attendingCount: number;
+  /** What this format needs first, when that isn't a number of players. */
+  blocked?: string | null;
 }) {
   const t = useT();
   const { run, pending, error } = useServerAction();
-  const tooFew = attendingCount < 4;
+  const missing = blocked ?? (attendingCount < 4 ? t("play.tooFewToStart") : null);
 
   return (
     <div className="mt-4">
       <button
         type="button"
-        disabled={pending || tooFew}
+        disabled={pending || missing !== null}
         onClick={() => run(() => startSessionAction(sessionId))}
         className="btn-primary disabled:opacity-40"
       >
@@ -670,7 +673,7 @@ export function StartSessionButton({
       </button>
       <ActionError error={error} />
       <p className="hint">
-        {tooFew ? t("play.tooFewToStart") : t("play.startHint")}
+        {missing ?? t("play.startHint")}
       </p>
     </div>
   );

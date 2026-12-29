@@ -53,7 +53,7 @@ describe("sending the create or edit form", () => {
 describe("the create and edit forms", () => {
   const session = {
     id: "s1", title: "Saturday", location: "ERA", startsAtIso: "2027-01-02T18:30:00.000Z", courtNames: ["12", "Center court"],
-    maxPlayers: 12, format: "regular", teamNames: null, rated: true, notes: null, confirmed: 0,
+    maxPlayers: 12, format: "regular", teamNames: null, groupPairs: null, rated: true, isPrivate: null, notes: null, confirmed: 0,
   };
 
   it.each([

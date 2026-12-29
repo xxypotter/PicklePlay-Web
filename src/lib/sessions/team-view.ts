@@ -16,6 +16,8 @@ import type { CurrentRound, RoundMatch, RoundPlayer } from "./queries";
 export interface TeamRow {
   /** Stable id for the pair, both player ids in sorted order. */
   team: string;
+  /** Team vs team only: which team the pair is on, and what it's called there ("A1"). */
+  pair?: { side: 1 | 2; name: string };
   players: RoundPlayer[];
   wins: number;
   losses: number;

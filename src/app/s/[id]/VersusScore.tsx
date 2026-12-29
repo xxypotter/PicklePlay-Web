@@ -10,25 +10,29 @@ import { teamRanking } from "@/lib/sessions/versus";
 export default async function VersusScore({
   rounds,
   names,
+  planned,
   mySide,
   finished,
   locale,
 }: {
   rounds: CurrentRound[];
   names: readonly [string, string];
+  /** How many games the event has, when some of them may not be drawn yet. */
+  planned?: number;
   mySide?: Side | null;
   /** The session is over, so a game without a score isn't going to be played. */
   finished: boolean;
   locale?: string | null;
 }) {
   const t = await getT(locale);
-  const games = rounds.flatMap((r) => r.matches).filter((m) => !m.voided);
+  const games = rounds.flatMap((r) => r.matches);
   const played = games.filter((m) => m.completed);
+  const voided = games.filter((m) => m.voided);
   // The players' table says that there are no results yet.
   if (played.length === 0) return null;
 
   const { teams, tied } = teamRanking(played);
-  const left = finished ? 0 : games.length - played.length;
+  const left = finished ? 0 : (planned ?? games.length) - voided.length - played.length;
   const winner = { team: names[teams[0].side - 1] };
 
   return (

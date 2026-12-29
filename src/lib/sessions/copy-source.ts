@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { mlpTeams, players, sessions, signups } from "@/lib/db/schema";
 import { teamLineups } from "@/lib/mlp/rules";
 import { copyRoster, copySourceFrom, type CopiedTeam, type CopySource } from "./copy";
+import { isSeat, type Seat } from "./lineup";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -32,11 +33,13 @@ export async function loadCopySource(
       title: sessions.title,
       location: sessions.location,
       startsAt: sessions.startsAt,
+      status: sessions.status,
       courtNames: sessions.courtNames,
       maxPlayers: sessions.maxPlayers,
       format: sessions.format,
       mlpRandomMixed: sessions.mlpRandomMixed,
       teamNames: sessions.teamNames,
+      groupPairs: sessions.groupPairs,
       notes: sessions.notes,
       rated: sessions.rated,
       isPrivate: sessions.isPrivate,
@@ -56,6 +59,10 @@ export async function loadCopySource(
   if (!canSeeSession(me, source, playing.length > 0)) return null;
 
   const copy = copySourceFrom(source, canCreatePrivateSession(me));
+  if (source.status !== "closed") {
+    copy.testCopy = true;
+    copy.keepDate = source.startsAt > new Date();
+  }
   if (!withPlayers) return copy;
 
   // Only people who can still be picked: a deactivated account isn't offered.
@@ -67,6 +74,8 @@ export async function loadCopySource(
       createdAt: signups.createdAt,
       partnerId: signups.partnerId,
       side: signups.side,
+      groupNo: signups.groupNo,
+      seatNo: signups.seatNo,
     })
     .from(signups)
     .innerJoin(players, eq(players.id, signups.playerId))
@@ -107,6 +116,16 @@ export async function loadCopySource(
 
   if (source.format === "versus") {
     copy.sides = Object.fromEntries(roster.flatMap((r) => (r.side ? [[r.playerId, r.side]] : [])));
+  }
+  if (source.format === "versus_pairs") {
+    const seats: Record<string, Seat> = {};
+    for (const { playerId, side, groupNo, seatNo } of roster) {
+      const seat = side && groupNo && seatNo ? { side, group: groupNo, seat: seatNo } : null;
+      if (seat && isSeat(source.groupPairs ?? [], seat)) seats[playerId] = seat;
+    }
+    copy.seats = seats;
+    // Create takes in as many as there are places, so whoever is in a pair comes first.
+    copy.players.sort((a, b) => Number(b in seats) - Number(a in seats));
   }
 
   return copy;

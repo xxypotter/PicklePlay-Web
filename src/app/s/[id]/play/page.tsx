@@ -1,5 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import LiveRefresh from "@/components/LiveRefresh";
 import TopBar, { safeFrom } from "@/components/TopBar";
@@ -8,15 +9,18 @@ import { getCurrentPlayer } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { players, sessions, signups } from "@/lib/db/schema";
 import { historyOf } from "@/lib/matchmaking/generator";
+import { pairName } from "@/lib/matchmaking/pair-games";
 import { roundsLeft, teamSizes, versusCourts } from "@/lib/matchmaking/plan";
 import { getAttending } from "@/lib/matchmaking/service";
 import { sortByUsername } from "@/lib/players/sort";
 import { getT } from "@/lib/i18n/server";
 import { courtsTitle } from "@/lib/sessions/courts";
+import { hideScoredCookie } from "@/lib/sessions/hide-scored";
 import { getAllRounds, getSessionStandings } from "@/lib/sessions/queries";
 import { teamStandings, type PlayedMatch } from "@/lib/sessions/medal";
 import { bracketFrom, teamRowsFrom } from "@/lib/sessions/team-view";
-import { playedFor, teamNames } from "@/lib/sessions/versus";
+import { isWhole, pairPlaces, playableGames } from "@/lib/sessions/lineup";
+import { isTeamEvent, playedFor, teamNames } from "@/lib/sessions/versus";
 import MlpSetup from "@/components/mlp/MlpSetup";
 import MlpCourtHint from "@/components/mlp/MlpCourtHint";
 import MlpBoard from "@/components/mlp/MlpBoard";
@@ -25,11 +29,16 @@ import SwissControls from "@/components/swiss/SwissControls";
 import SwissPanel from "@/components/swiss/SwissPanel";
 import { getSwissView } from "@/lib/swiss/view";
 import ManualRound, { type ManualPlayer } from "./ManualRound";
+import PairDraw from "./PairDraw";
+import PairSetup from "./PairSetup";
 import TeamPicker from "./TeamPicker";
 import MedalRoundCustom, { type MedalTeam } from "./MedalRoundCustom";
 import MedalBracket from "../MedalBracket";
 import TeamStandings from "../TeamStandings";
 import MatchCard from "../MatchCard";
+import PairStandings from "../PairStandings";
+import PairTimetable from "../PairTimetable";
+import Schedule from "../Schedule";
 import Standings from "../Standings";
 import VersusScore from "../VersusScore";
 import {
@@ -82,6 +91,8 @@ export default async function PlayPage({
         attended: signups.attended,
         partnerId: signups.partnerId,
         side: signups.side,
+        groupNo: signups.groupNo,
+        seatNo: signups.seatNo,
       })
       .from(signups)
       .innerJoin(players, eq(players.id, signups.playerId))
@@ -172,8 +183,15 @@ export default async function PlayPage({
   );
 
   // Team vs team: the two names, and how many are here from each.
-  const versus = session.format === "versus" ? teamNames(t, session.teamNames) : null;
-  const sizes = versus ? teamSizes(attending) : null;
+  const versus = isTeamEvent(session.format) ? teamNames(t, session.teamNames) : null;
+  const sizes = session.format === "versus" ? teamSizes(attending) : null;
+
+  // The same with fixed pairs: who is in them.
+  const groupPairs = session.format === "versus_pairs" ? (session.groupPairs ?? []) : null;
+  const places = groupPairs && pairPlaces(groupPairs, roster);
+  const notReady = places?.filter((p) => !isWhole(p)) ?? [];
+  const playable = places ? playableGames(groupPairs, places).length : 0;
+  const hideCookie = places && hideScoredCookie(session, me.id);
 
   // What has to be set up before this format can draw anything. Fixed partners
   // plays pairs: four unpaired people are not two teams.
@@ -307,7 +325,20 @@ export default async function PlayPage({
         }
       />
       <main className="screen pt-4">
-      {!((mlp || swiss) && allRounds.length > 0) ? <section className="card">
+      {/* Which one this is: a test copy looks just like the real session. */}
+      <p className="mb-3 truncate px-1 text-sm font-semibold">{session.title}</p>
+      {versus && groupPairs && places ? (
+        session.status !== "closed" ? (
+          <PairSetup
+            sessionId={id}
+            names={versus}
+            groupPairs={groupPairs}
+            people={roster}
+            others={notSignedUp.map((p) => ({ playerId: p.id, username: p.username }))}
+            drawn={allRounds.length > 0}
+          />
+        ) : null
+      ) : !((mlp || swiss) && allRounds.length > 0) ? <section className="card">
         <h2 className="text-sm font-medium text-[var(--muted)]">
           {t("play.whosHere", { here: attendingCount, total: roster.length })}
         </h2>
@@ -348,7 +379,7 @@ export default async function PlayPage({
         />
       ) : null}
 
-      {versus && session.status !== "closed" ? (
+      {versus && sizes && session.status !== "closed" ? (
         <TeamPicker
           sessionId={id}
           names={versus}
@@ -381,7 +412,19 @@ export default async function PlayPage({
         */}
         {session.status === "open" ? (
           <>
-            <StartSessionButton sessionId={id} attendingCount={attendingCount} />
+            {/* Only what is out of the ordinary. Starting locks it, so it is easy to forget until after. */}
+            {!session.rated || session.isPrivate ? (
+              <p className="mt-4 text-sm font-medium">
+                {[!session.rated && t("session.rated.no"), session.isPrivate && t("form.private")]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            ) : null}
+            <StartSessionButton
+              sessionId={id}
+              attendingCount={attendingCount}
+              blocked={places && playable === 0 ? t("pairs.needBoth") : null}
+            />
             <Link
               href={`/s/${id}/edit?from=${encodeURIComponent(here)}`}
               className="btn-ghost mt-2 block text-center text-sm"
@@ -402,7 +445,17 @@ export default async function PlayPage({
                 unpaired={swiss.phase === "setup" ? hereIds.size - pairedHere : 0}
               />
             ) : null}
-            {!mlp && !swiss ? <>
+            {versus && notReady.length > 0 && (playable > 0 || allRounds.length > 0) ? (
+              <p className="hint">
+                {t("pairs.notReady", {
+                  pairs: notReady.map((p) => `${versus[p.side - 1]} ${pairName(p.group, p.pair)}`).join(", "),
+                })}
+              </p>
+            ) : null}
+            {places && allRounds.length === 0 ? (
+              <PairDraw sessionId={id} games={playable} all={notReady.length === 0} />
+            ) : null}
+            {!mlp && !swiss && !places ? <>
             <GenerateRoundButton
               sessionId={id}
               attendingCount={attendingCount}
@@ -478,21 +531,47 @@ export default async function PlayPage({
           <p className="hint mt-4">{t("play.closedNote")}</p>
         )}
 
-        <p className="hint">
+        {places ? null : <p className="hint">
           {t("play.seats", {
             courts: courtsTitle(t, session.courtNames),
             seats,
           })}
           {attendingCount > seats ? t("play.sitOut", { count: attendingCount - seats }) : ""}
-        </p>
+        </p>}
       </section>
 
       {mlp ? <MlpBoard data={mlp} sessionId={id} organizer live={session.status==="live"} /> : null}
 
-      {allRounds.length === 0 ? (
+      {versus && groupPairs && places && allRounds.length === 0 ? (
+        <div className="mt-6">
+          <PairTimetable
+            groupPairs={groupPairs}
+            courtNames={session.courtNames}
+            places={places}
+            names={versus}
+            meId={me.id}
+            locale={me.locale}
+          />
+        </div>
+      ) : allRounds.length === 0 ? (
         <p className="mt-6 text-center text-sm text-[var(--muted)]">
           {t(swiss ? "swiss.noRoundsYet" : "play.noMatchesYet")}
         </p>
+      ) : places ? (
+        /* Fifty games is a long way to scroll. The list from Matchups can hide the scored ones. */
+        <div className="mt-6">
+          {session.status === "live" ? <p className="hint mb-3 text-center">{t("pairs.nextGame")}</p> : null}
+          <Schedule
+            rounds={allRounds}
+            meId={me.id}
+            canScoreAny
+            canVoid={canVoidMatch(me)}
+            canClear
+            hideCookie={hideCookie}
+            hideSaved={hideCookie !== null && (await cookies()).get(hideCookie)?.value === "1"}
+            teamNames={versus}
+          />
+        </div>
       ) : (
         <section className="mt-6 flex flex-col gap-6">
           {/* Round 1 first: the schedule reads in the order it's played. */}
@@ -520,7 +599,14 @@ export default async function PlayPage({
 
                 <div className="flex flex-col gap-3">
                   {round.matches.map((m) => (
-                    <MatchCard key={m.id} match={m} meId={me.id} canVoid={canVoidMatch(me)} canClear teamNames={versus} />
+                    <MatchCard
+                      key={m.id}
+                      match={m}
+                      meId={me.id}
+                      canVoid={canVoidMatch(me)}
+                      canClear
+                      teamNames={versus}
+                    />
                   ))}
                 </div>
 
@@ -547,6 +633,22 @@ export default async function PlayPage({
         </div>
       ) : isFixed ? (
         <TeamStandings rows={teamRows} meId={me.id} locale={me.locale} />
+      ) : versus && groupPairs && places ? (
+        allRounds.length > 0 ? (
+          <div className="mt-6">
+            <PairStandings
+              rounds={allRounds}
+              names={versus}
+              groupPairs={groupPairs}
+              places={places}
+              standings={standings}
+              mySide={roster.find((r) => r.playerId === me.id)?.side}
+              meId={me.id}
+              finished={session.status === "closed"}
+              locale={me.locale}
+            />
+          </div>
+        ) : null
       ) : (
         <>
           {versus ? (

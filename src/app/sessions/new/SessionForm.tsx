@@ -5,14 +5,16 @@ import { createSessionAction } from "@/lib/sessions/actions";
 import type { FormState } from "@/lib/auth/types";
 import DateTimeField from "@/components/DateTimeField";
 import CourtsField from "@/components/CourtsField";
+import GroupPairsField from "@/components/GroupPairsField";
 import LocationField, { noteForVenue } from "@/components/LocationField";
 import TeamNamesField from "@/components/TeamNamesField";
 import { useT } from "@/lib/i18n/client";
 import MlpTeamCount from "@/components/mlp/MlpTeamCount";
 import { OFFERED_FORMATS, pairsCarryOver, teamsCarryOver, type CopySource } from "@/lib/sessions/copy";
 import { courtsForFormat } from "@/lib/sessions/courts";
+import { playersIn } from "@/lib/sessions/lineup";
 import { sendSessionForm } from "@/lib/sessions/send-form";
-import { teamNames } from "@/lib/sessions/versus";
+import { isTeamEvent, teamNames } from "@/lib/sessions/versus";
 import type { Side } from "@/lib/matchmaking/generator";
 import PlayerSearch from "@/components/PlayerSearch";
 import { matchPlayers } from "@/lib/players/search";
@@ -61,6 +63,11 @@ export default function SessionForm({
   const [sides, setSides] = useState<Record<string, Side>>(copy?.sides ?? {});
   const [filling, setFilling] = useState<Side>(1);
   const shownNames = teamNames(t, names);
+  // The same with fixed pairs. Who sits where is for the next screen, which has
+  // the two teams side by side, so only the players of a copy come from here.
+  const fixedPairs = format === "versus_pairs";
+  const [groupPairs, setGroupPairs] = useState<number[]>(copy?.groupPairs ?? [4]);
+  const coming = fixedPairs && !copy?.players ? [] : invited;
   const [location, setLocation] = useState(copy?.location ?? "");
   const [notes, setNotes] = useState(copy?.notes ?? "");
 
@@ -126,7 +133,15 @@ export default function SessionForm({
         <div className="card-tight border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-3">
           <p className="text-sm font-semibold">{t("form.copyingFrom", { title: copy.title })}</p>
           <p className="hint mt-0.5">
-            {t(copy.players ? "form.copyingPlayersHint" : "form.copyingHint")}
+            {t(
+              copy.testCopy
+                ? "form.testHint"
+                : copy.seats
+                  ? "form.copyingPairsHint"
+                  : copy.players
+                    ? "form.copyingPlayersHint"
+                    : "form.copyingHint",
+            )}
           </p>
         </div>
       ) : null}
@@ -140,7 +155,9 @@ export default function SessionForm({
           name="title"
           className="field"
           maxLength={80}
-          defaultValue={copy?.title ?? t("form.defaultTitle")}
+          defaultValue={
+            copy?.testCopy ? t("form.testTitle", { title: copy.title }) : (copy?.title ?? t("form.defaultTitle"))
+          }
           required
           autoFocus={!copy}
         />
@@ -157,13 +174,19 @@ export default function SessionForm({
         <label className="label" htmlFor="startsAtLocal">
           {t("form.datetime")}
         </label>
-        <DateTimeField id="startsAtLocal" name="startsAtLocal" weeklyAfter={copy?.startsAt} />
-        {copy ? <p className="hint">{t("form.copyDateHint")}</p> : null}
+        <DateTimeField
+          id="startsAtLocal"
+          name="startsAtLocal"
+          initialIso={copy?.keepDate ? copy.startsAt : null}
+          weeklyAfter={copy?.keepDate ? null : copy?.startsAt}
+        />
+        {copy && !copy.keepDate ? <p className="hint">{t("form.copyDateHint")}</p> : null}
       </div>
 
       <CourtsField courts={courts} format={format} onChange={setCourts} />
 
-      <div>
+      {/* With fixed pairs on two teams, how many can play follows from the pairs. */}
+      {fixedPairs ? null : <div>
         {format === "mlp" ? <MlpTeamCount courts={courts} players={maxPlayersText} onChange={setMaxPlayersText} /> : null}
         {format === "swiss" ? <p className="hint mb-2">{t("swiss.formHint")}</p> : null}
         <label className="label" htmlFor="maxPlayers">
@@ -194,7 +217,7 @@ export default function SessionForm({
             })}
           </p>
         ) : null}
-      </div>
+      </div>}
 
       {/* Format cards rather than a dropdown: the descriptions are the whole
           point, and a <select> hides them behind a tap. */}
@@ -240,7 +263,10 @@ export default function SessionForm({
         </div>
       </div>
 
-      {versus ? <TeamNamesField names={names} onChange={setNames} /> : null}
+      {isTeamEvent(format) ? <TeamNamesField names={names} onChange={setNames} /> : null}
+      {fixedPairs ? (
+        <GroupPairsField groupPairs={groupPairs} courts={courtCount} onChange={setGroupPairs} />
+      ) : null}
 
       <div>
         <label className="label" htmlFor="notes">
@@ -257,7 +283,18 @@ export default function SessionForm({
         />
       </div>
 
-      {roster.length > 0 ? (
+      {coming.map((id) => (
+        <input key={id} type="hidden" name="invite" value={id} />
+      ))}
+      {copy?.copyFrom ? <input type="hidden" name="copyFrom" value={copy.copyFrom} /> : null}
+
+      {fixedPairs ? (
+        <p className="hint">
+          {coming.length > 0
+            ? t("form.pairsCopied", { count: Math.min(coming.length, playersIn(groupPairs)) })
+            : t("form.pairsLater")}
+        </p>
+      ) : roster.length > 0 ? (
         <div>
           <div className="mb-1.5 flex items-baseline justify-between">
             <span className="label mb-0">
@@ -353,9 +390,6 @@ export default function SessionForm({
             })}
           </div>
 
-          {invited.map((id) => (
-            <input key={id} type="hidden" name="invite" value={id} />
-          ))}
           {versus
             ? invited
                 .filter((id) => sides[id])
@@ -372,7 +406,6 @@ export default function SessionForm({
                   : t("form.invitedAdded", { count: invited.length })}
           </p>
 
-          {copy?.copyFrom ? <input type="hidden" name="copyFrom" value={copy.copyFrom} /> : null}
           {copy?.teams?.length ? (
             <p className="hint">
               {teamsKept
@@ -394,8 +427,8 @@ export default function SessionForm({
         <input
           type="checkbox"
           name="rated"
-          defaultChecked={copy ? copy.rated : true}
-          className="size-5 accent-[var(--accent)]"
+          defaultChecked={copy ? copy.rated && !copy.testCopy : true}
+          className="size-5 shrink-0 accent-[var(--accent)]"
         />
         <span>
           <span className="font-medium">{t("form.rated")}</span>
@@ -408,8 +441,8 @@ export default function SessionForm({
           <input
             type="checkbox"
             name="isPrivate"
-            defaultChecked={copy?.isPrivate ?? false}
-            className="size-5 accent-[var(--accent)]"
+            defaultChecked={copy?.testCopy || copy?.isPrivate}
+            className="size-5 shrink-0 accent-[var(--accent)]"
           />
           <span>
             <span className="font-medium">{t("form.private")}</span>

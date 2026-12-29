@@ -80,7 +80,8 @@ export default async function HomePage({
         ? eq(sessions.status, "closed")
         : ne(sessions.status, "closed"),
     )
-    .orderBy(active === "history" ? desc(sessions.startsAt) : asc(sessions.startsAt))
+    // At the same time, the older one first: a test copy comes after the real session.
+    .orderBy(active === "history" ? desc(sessions.startsAt) : asc(sessions.startsAt), asc(sessions.createdAt))
     .limit(40);
 
   const ids = rows.map((r) => r.id);

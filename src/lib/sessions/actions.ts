@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin, requireLogin } from "@/lib/auth/permissions";
@@ -14,13 +14,21 @@ import { Refusal } from "@/lib/refusal";
 import { validMlpConfig } from "@/lib/mlp/rules";
 import { validSwissConfig } from "@/lib/swiss/engine";
 
-import { inTransaction, lockSession } from "@/lib/db/transaction";
+import { inTransaction, lockSession, type Transaction } from "@/lib/db/transaction";
 import { requireMutableRoster } from "@/lib/mlp/guards";
 import { detach, occupiedPlaces, promote, resequence } from "./roster";
-import { OFFERED_FORMATS, pairsCarryOver, teamsCarryOver, type OfferedFormat } from "./copy";
+import {
+  OFFERED_FORMATS,
+  pairsCarryOver,
+  seatsCarryOver,
+  teamsCarryOver,
+  type OfferedFormat,
+} from "./copy";
 import { loadCopySource } from "./copy-source";
 import { courtProblem, courtsFrom } from "./courts";
-import { sidesFrom, teamNamesFrom, teamNamesProblem } from "./versus";
+import { groupPairsFrom, isSeat, playersIn, type Seat } from "./lineup";
+import { syncPairGames } from "./pair-draw";
+import { isTeamEvent, sidesFrom, teamNamesFrom, teamNamesProblem } from "./versus";
 import type { Side } from "@/lib/matchmaking/generator";
 
 const str = (fd: FormData, key: string) => String(fd.get(key) ?? "").trim();
@@ -54,11 +62,15 @@ export async function createSessionAction(
   const problem = courtProblem(courtNames, maxCourtsFor(format));
   if (problem) return { error: t(...problem), field: "courtNames" };
 
+  // Fixed pairs on two teams: how many can play follows from the pairs.
+  const groupPairs = format === "versus_pairs" ? groupPairsFrom(formData) : null;
+  if (format === "versus_pairs" && !groupPairs) return { error: t("err.groupPairs"), field: "groupPairs" };
+
   const courtCount = courtNames.length;
   const seatCap = courtCount * PLAYERS_PER_COURT;
-  const maxPlayers = num(formData, "maxPlayers");
+  const maxPlayers = groupPairs ? playersIn(groupPairs) : num(formData, "maxPlayers");
 
-  if (!Number.isInteger(maxPlayers) || maxPlayers < 4 || maxPlayers > seatCap) {
+  if (!groupPairs && (!Number.isInteger(maxPlayers) || maxPlayers < 4 || maxPlayers > seatCap)) {
     return {
       error: t.plural("err.maxPlayersRange", courtCount, {
         cap: seatCap,
@@ -71,10 +83,10 @@ export async function createSessionAction(
   if (format === "mlp" && !validMlpConfig(courtCount,maxPlayers)) return { error: t("mlp.error.setup") };
   if (format === "swiss" && !validSwissConfig(courtCount,maxPlayers)) return { error: t("swiss.error.setup") };
 
-  const teamNames = format === "versus" ? teamNamesFrom(formData) : null;
+  const teamNames = isTeamEvent(format) ? teamNamesFrom(formData) : null;
   const badNames = teamNames && teamNamesProblem(teamNames);
   if (badNames) return { error: t(...badNames), field: "teamNames" };
-  const sides = teamNames ? sidesFrom(formData) : new Map<string, Side>();
+  const sides = format === "versus" ? sidesFrom(formData) : new Map<string, Side>();
 
   /*
    * Players the organizer picked up front are marked in, not merely invited.
@@ -96,14 +108,15 @@ export async function createSessionAction(
   }
 
   /*
-   * Copy with players also brings the old Mini MLP teams or fixed pairs. They
-   * are re-read from the source here — under the same visibility rule the form
-   * used — never taken from the browser, and kept only if they still fit the
-   * players this session confirms.
+   * Copy with players also brings the old Mini MLP teams, fixed pairs, or who sat
+   * where in a team event. They are re-read from the source here — under the same
+   * visibility rule the form used — never taken from the browser, and kept only if
+   * they still fit the players this session confirms.
    */
   const source = await loadCopySource(me, str(formData, "copyFrom"), true);
   const teams = teamsCarryOver(source?.teams, format, maxPlayers, invited) ? source?.teams ?? [] : [];
   const pairs = pairsCarryOver(source?.pairs, format, maxPlayers, invited);
+  const seats = seatsCarryOver(source?.seats, groupPairs, maxPlayers, invited);
 
   // One transaction, so a copy never lands half made: session, players, teams.
   const sessionId = await inTransaction(async (db) => {
@@ -119,6 +132,7 @@ export async function createSessionAction(
         format,
         mlpRandomMixed: format==="mlp" && formData.get("mlpRandomMixed")==="true",
         teamNames,
+        groupPairs,
         rated: formData.get("rated") !== null,
         /*
          * Checked server-side, not merely hidden in the form. The checkbox is
@@ -143,7 +157,9 @@ export async function createSessionAction(
           state: (i < maxPlayers ? "in" : "waitlist") as "in" | "waitlist",
           waitlistPos: i < maxPlayers ? null : i - maxPlayers + 1,
           addedByOrganizer: true,
-          side: sides.get(playerId) ?? null,
+          side: seats[playerId]?.side ?? sides.get(playerId) ?? null,
+          groupNo: seats[playerId]?.group ?? null,
+          seatNo: seats[playerId]?.seat ?? null,
         })),
       );
     }
@@ -176,6 +192,7 @@ export async function rsvpAction(sessionId: string, going: boolean): Promise<voi
     const mine=await db.select().from(signups).where(and(eq(signups.sessionId,sessionId),eq(signups.playerId,me.id)));
     if(!canSeeSession(me,session,mine.length>0)) throw new Refusal((await getT())("err.sessionGone"));
     if(!going) {
+      await requireNoPairGames(db,session,me.id);
       await detach(db,sessionId,me.id);
       await db.delete(signups).where(and(eq(signups.sessionId,sessionId),eq(signups.playerId,me.id)));
       await promote(db,sessionId,session.maxPlayers);
@@ -218,6 +235,7 @@ export async function removePlayerAction(sessionId:string,playerId:string):Promi
   await inTransaction(async db=>{
     await lockSession(db,sessionId);
     const session=await requireMutableRoster(db,sessionId);
+    await requireNoPairGames(db,session,playerId);
     await detach(db,sessionId,playerId);
     await db.delete(signups).where(and(eq(signups.sessionId,sessionId),eq(signups.playerId,playerId)));
     await promote(db,sessionId,session.maxPlayers); await resequence(db,sessionId);
@@ -292,8 +310,124 @@ export async function setSideAction(sessionId: string, playerId: string, side: S
 
     await db
       .update(signups)
-      .set({ side })
+      // A seat from when this was a team event with fixed pairs is gone with the move.
+      .set({ side, groupNo: null, seatNo: null })
       .where(and(eq(signups.sessionId, sessionId), eq(signups.playerId, playerId)));
+  });
+  refreshRoster(sessionId);
+}
+
+/**
+ * With fixed pairs nobody just leaves the draw: their partner would be alone, and
+ * the pairs still to meet them would be waiting for nobody. The organizer hands
+ * the seat to somebody else instead, and then they are free to go.
+ */
+async function requireNoPairGames(
+  db: Transaction,
+  session: typeof sessions.$inferSelect,
+  playerId: string,
+): Promise<void> {
+  if (session.format !== "versus_pairs") return;
+  const [game] = await db
+    .select({ id: matches.id })
+    .from(signups)
+    .innerJoin(matches, eq(matches.sessionId, signups.sessionId))
+    .where(
+      and(
+        eq(signups.sessionId, session.id),
+        eq(signups.playerId, playerId),
+        isNotNull(signups.seatNo),
+        or(...[matches.a1, matches.a2, matches.b1, matches.b2].map((c) => eq(c, playerId))),
+      ),
+    )
+    .limit(1);
+  if (game) throw new Refusal((await getT())("pairs.hasToStay"));
+}
+
+const NO_SEAT = { side: null, groupNo: null, seatNo: null };
+
+/**
+ * Team vs team with fixed pairs: put a player in a seat, or open it up.
+ *
+ * Picking somebody who hasn't signed up signs them up. Picking somebody who has a
+ * seat already swaps the two. Once there are games, they follow the seats: what
+ * is still to be played is played by whoever is in the pair now, and what has
+ * been played stays with those who played it.
+ *
+ * `was` is who the organizer saw in the seat, so that two organizers can't undo
+ * each other's picks without noticing.
+ */
+export async function setSeatAction(
+  sessionId: string,
+  seat: Seat,
+  playerId: string | null,
+  was: string | null,
+): Promise<void> {
+  await requireOrganizer(sessionId);
+  const t = await getT();
+  await inTransaction(async (db) => {
+    await lockSession(db, sessionId);
+    const session = await requireMutableRoster(db, sessionId);
+    const groupPairs = session.groupPairs ?? [];
+    if (session.format !== "versus_pairs" || !isSeat(groupPairs, seat)) {
+      throw new Refusal(t("err.actionFailed"));
+    }
+
+    const seated = (
+      await db
+        .select({ playerId: signups.playerId, side: signups.side, group: signups.groupNo, seat: signups.seatNo })
+        .from(signups)
+        .where(and(eq(signups.sessionId, sessionId), isNotNull(signups.seatNo)))
+    ) as Array<Seat & { playerId: string }>;
+    const now = seated.find((s) => s.side === seat.side && s.group === seat.group && s.seat === seat.seat);
+    if ((now?.playerId ?? null) !== was) throw new Refusal(t("pairs.changed"));
+    if (playerId === was) return;
+
+    // The seat the player is leaving goes to whoever makes room for them.
+    const left = seated.find((s) => s.playerId === playerId && isSeat(groupPairs, s));
+    const moves: Array<{ playerId: string; to: Seat }> = [
+      ...(playerId ? [{ playerId, to: seat }] : []),
+      ...(was && left ? [{ playerId: was, to: left }] : []),
+    ];
+
+    const games = await db.select().from(matches).where(eq(matches.sessionId, sessionId));
+    for (const move of moves) {
+      const [player] = await db
+        .select({ username: players.username, active: players.active })
+        .from(players)
+        .where(eq(players.id, move.playerId));
+      if (!player?.active) throw new Refusal(t("err.inviteUnknown"));
+      // A result for one team can't become one against it, nor can a voided one that may come back.
+      const other = (m: (typeof games)[number]) => (move.to.side === 1 ? [m.b1, m.b2] : [m.a1, m.a2]);
+      if (games.some((m) => m.status !== "scheduled" && other(m).includes(move.playerId))) {
+        throw new Refusal(t("pairs.otherTeam", { name: player.username }));
+      }
+    }
+
+    // Out before in: a seat holds one player.
+    await db
+      .update(signups)
+      .set(NO_SEAT)
+      .where(
+        and(
+          eq(signups.sessionId, sessionId),
+          inArray(signups.playerId, [playerId, was].filter((id) => id !== null)),
+        ),
+      );
+    for (const { playerId: id, to } of moves) {
+      const place = { side: to.side, groupNo: to.group, seatNo: to.seat };
+      await db
+        .insert(signups)
+        .values({ sessionId, playerId: id, state: "in", addedByOrganizer: true, ...place })
+        .onConflictDoUpdate({
+          target: [signups.sessionId, signups.playerId],
+          set: { state: "in", waitlistPos: null, attended: true, ...place },
+        });
+    }
+
+    await db.execute(sql`update ${sessions} set max_players=greatest(max_players,${occupiedPlaces(sessionId)}) where id=${sessionId}::uuid`);
+    await resequence(db, sessionId);
+    if (games.length > 0) await syncPairGames(db, sessionId);
   });
   refreshRoster(sessionId);
 }

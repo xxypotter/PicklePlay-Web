@@ -178,6 +178,7 @@ export async function createAllRounds(
   if (!session) throw new Refusal(t("err.sessionGone"));
   if (session.format === "mlp") throw new Refusal(t("mlp.error.setup"));
   if (session.format === "swiss") throw new Refusal(t("swiss.error.managed"));
+  if (session.format === "versus_pairs") throw new Refusal(t("pairs.managed"));
 
   const attending = await getAttending(sessionId);
   if (attending.length < 4) throw new Refusal(t("err.needFourPresent"));
@@ -361,13 +362,20 @@ async function nextRoundIndex(sessionId: string, db: Db = getDb()): Promise<numb
 const asMatches = (round: Round): Games =>
   round.courts.map(({ teamA, teamB }) => [...teamA, ...teamB]);
 
-/** Persist a planned schedule as rounds of scheduled matches. */
+/**
+ * Persist a planned schedule as rounds of scheduled matches.
+ *
+ * Ratings are replayed by match time alone, so each round is a moment later than
+ * the one before. With one time for the whole draw, which game counted first was
+ * up to the database.
+ */
 async function insertRounds(
   sessionId: string,
   plan: Games[],
   firstIndex = 1,
   db: Db = getDb(),
 ): Promise<void> {
+  const drawnAt = Date.now();
   for (const [i, round] of plan.entries()) {
     const inserted = await db
       .insert(rounds)
@@ -384,6 +392,7 @@ async function insertRounds(
         b1,
         b2,
         status: "scheduled" as const,
+        playedAt: new Date(drawnAt + i),
       })),
     );
   }
@@ -404,6 +413,7 @@ export async function createNextRound(sessionId: string): Promise<void> {
   if (!session) throw new Refusal(t("err.sessionGone"));
   if (session.format === "mlp") throw new Refusal(t("mlp.error.setup"));
   if (session.format === "swiss") throw new Refusal(t("swiss.error.managed"));
+  if (session.format === "versus_pairs") throw new Refusal(t("pairs.managed"));
 
   const attending = await getAttending(sessionId);
   if (attending.length < 4) {

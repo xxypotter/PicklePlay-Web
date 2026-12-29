@@ -13,6 +13,7 @@ import { canOrganizeSession, canScoreMatch, canVoidMatch, PermissionError } from
 import { finals, semiFinals, teamStandings, type PlayedMatch } from "./medal";
 import { checkManualRound } from "./manual-round";
 import { requireOrganizer, requireScorer } from "./guards";
+import { syncPairGames } from "./pair-draw";
 import { getT } from "@/lib/i18n/server";
 import { Refusal } from "@/lib/refusal";
 import { inTransaction, lockSession } from "@/lib/db/transaction";
@@ -122,6 +123,8 @@ async function requireLive(sessionId: string): Promise<void> {
   if (found[0]?.format === "mlp") throw new Refusal(t("mlp.error.managed"));
   // Swiss rounds are drawn from results, by the Swiss controls only.
   if (found[0]?.format === "swiss") throw new Refusal(t("swiss.error.managed"));
+  // With fixed pairs on two teams, the pairs decide which games there are.
+  if (found[0]?.format === "versus_pairs") throw new Refusal(t("pairs.managed"));
   if (found[0]?.status !== "live") {
     throw new Refusal(t("err.startFirst"));
   }
@@ -154,6 +157,28 @@ export async function generateAllRoundsAction(
 
   const wanted = Math.max(1, Math.min(MAX_ROUNDS, Math.floor(roundCount)));
   await createAllRounds(sessionId, wanted);
+
+  revalidatePath(`/s/${sessionId}/play`);
+  revalidatePath(`/s/${sessionId}`);
+}
+
+/**
+ * Team vs team with fixed pairs: every game between the pairs that are complete.
+ * From here on the games follow the pairs by themselves (see `syncPairGames`).
+ */
+export async function createPairGamesAction(sessionId: string): Promise<void> {
+  await requireOrganizer(sessionId);
+  const t = await getT();
+  await inTransaction(async (db) => {
+    await lockSession(db, sessionId);
+    const [session] = await db
+      .select({ status: sessions.status, format: sessions.format })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    if (session?.format !== "versus_pairs") throw new Refusal(t("err.actionFailed"));
+    if (session.status !== "live") throw new Refusal(t("err.startFirst"));
+    if ((await syncPairGames(db, sessionId)) === 0) throw new Refusal(t("pairs.needBoth"));
+  });
 
   revalidatePath(`/s/${sessionId}/play`);
   revalidatePath(`/s/${sessionId}`);
@@ -261,6 +286,7 @@ export async function discardRoundAction(sessionId: string, roundId: string): Pr
     await lockSession(db,sessionId);
     const [session]=await db.select().from(sessions).where(eq(sessions.id,sessionId));
     if(session?.format==="mlp") throw new Refusal(t("mlp.error.managed"));
+    if(session?.format==="versus_pairs") throw new Refusal(t("pairs.managed"));
     // A finished night is a record; its last round is not a draft to redo.
     if(session?.status!=="live") throw new Refusal(t("err.sessionClosed"));
     const [last]=await db.select().from(rounds).where(eq(rounds.sessionId,sessionId)).orderBy(desc(rounds.index)).limit(1);
@@ -687,6 +713,9 @@ export async function saveScoreAction(
       await guardSwissResultChange(tx,previous);
         await tx.update(matches).set({scoreA:null,scoreB:null,status:"scheduled",enteredBy:null,editedAt:null})
           .where(eq(matches.id,matchId));
+        // Unplayed again, so with fixed pairs it is whoever is in the pair now. After the
+        // end nobody can be moved any more, and it stays with the four who played it.
+        if(scope.format==="versus_pairs" && scope.status==="live") await syncPairGames(tx,scope.id);
         // The row forgets the score; the log keeps what it was and who cleared it.
         await tx.insert(auditLog).values({actorId:me.id,action:"match.clear",targetType:"match",targetId:matchId,
           detail:JSON.stringify({scoreA:previous.scoreA,scoreB:previous.scoreB})});

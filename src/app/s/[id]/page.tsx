@@ -21,7 +21,8 @@ import { closeStaleSessions } from "@/lib/sessions/auto-close";
 import { hideScoredCookie } from "@/lib/sessions/hide-scored";
 import { getAllRounds, getSessionStandings } from "@/lib/sessions/queries";
 import { bracketFrom, teamRowsFrom } from "@/lib/sessions/team-view";
-import { playedFor, teamNames, teamScore } from "@/lib/sessions/versus";
+import { pairPlaces, withoutPair } from "@/lib/sessions/lineup";
+import { isTeamEvent, playedFor, teamNames, teamScore } from "@/lib/sessions/versus";
 import type { DictKey } from "@/lib/i18n/dictionaries/en";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { shareDescription } from "@/lib/sessions/share";
@@ -34,6 +35,9 @@ import { getSwissView } from "@/lib/swiss/view";
 import Schedule from "./Schedule";
 import ShareLink from "./ShareLink";
 import MedalBracket from "./MedalBracket";
+import PairLineup from "./PairLineup";
+import PairStandings from "./PairStandings";
+import PairTimetable from "./PairTimetable";
 import Standings from "./Standings";
 import TeamStandings from "./TeamStandings";
 import VersusScore from "./VersusScore";
@@ -156,6 +160,8 @@ export default async function SessionPage({
         rating: playerStats.rating,
         provisional: playerStats.provisional,
         side: signups.side,
+        groupNo: signups.groupNo,
+        seatNo: signups.seatNo,
       })
       .from(signups)
       .innerJoin(players, eq(players.id, signups.playerId))
@@ -229,7 +235,13 @@ export default async function SessionPage({
   const mlp = session.format === "mlp" ? await getMlpData(id) : null;
   const swiss = session.format === "swiss" ? await getSwissView(id, session.swissSeeded) : null;
   // Team vs team: what the two teams are called.
-  const versus = session.format === "versus" ? teamNames(t, session.teamNames) : null;
+  const versus = isTeamEvent(session.format) ? teamNames(t, session.teamNames) : null;
+  // The same with fixed pairs: how many there are, and who is in them.
+  const groupPairs = session.format === "versus_pairs" ? (session.groupPairs ?? []) : null;
+  const places = groupPairs && pairPlaces(groupPairs, confirmed);
+  const inDraw = allRounds.some((r) =>
+    r.matches.some((m) => [...m.teamA, ...m.teamB].some((p) => p.id === me?.id)),
+  );
   const completed = allRounds.flatMap((r) => r.matches).filter((m) => m.completed);
   const isFixed = session.format === "fixed";
   const teamRows = isFixed
@@ -283,6 +295,18 @@ export default async function SessionPage({
               <SwissPanel view={swiss} meId={me?.id} locale={me?.locale} />
             ) : isFixed ? (
               <TeamStandings rows={teamRows} meId={me?.id} locale={me?.locale} />
+            ) : versus && groupPairs && places ? (
+              <PairStandings
+                rounds={allRounds}
+                names={versus}
+                groupPairs={groupPairs}
+                places={places}
+                standings={standings}
+                mySide={mine?.side}
+                meId={me?.id}
+                finished={session.status === "closed"}
+                locale={me?.locale}
+              />
             ) : (
               <>
                 {versus ? (
@@ -304,18 +328,32 @@ export default async function SessionPage({
               </>
             )}
           </>
-        ) : active === "schedule" ? (
-          <Schedule
-            rounds={allRounds}
+        ) : active === "schedule" && versus && groupPairs && places && allRounds.length === 0 ? (
+          <PairTimetable
+            groupPairs={groupPairs}
+            courtNames={session.courtNames}
+            places={places}
+            names={versus}
             meId={me?.id}
-            canScoreAny={canScoreAny}
-            canScoreMine={canScoreMine}
-            canVoid={!!me && canVoidMatch(me)}
-            canClear={organizer}
-            hideCookie={hideCookie}
-            hideSaved={hideSaved}
-            teamNames={versus}
+            locale={me?.locale}
           />
+        ) : active === "schedule" ? (
+          <>
+            {groupPairs && session.status === "live" ? (
+              <p className="hint mb-3 text-center">{t("pairs.nextGame")}</p>
+            ) : null}
+            <Schedule
+              rounds={allRounds}
+              meId={me?.id}
+              canScoreAny={canScoreAny}
+              canScoreMine={canScoreMine}
+              canVoid={!!me && canVoidMatch(me)}
+              canClear={organizer}
+              hideCookie={hideCookie}
+              hideSaved={hideSaved}
+              teamNames={versus}
+            />
+          </>
         ) : (
           <>
             <section className="card relative overflow-hidden">
@@ -350,6 +388,11 @@ export default async function SessionPage({
                 <InfoRow icon="⭐" label={t("session.rated")}>
                   {session.rated ? t("session.rated.yes") : t("session.rated.no")}
                 </InfoRow>
+                {session.isPrivate ? (
+                  <InfoRow icon="🔒" label={t("session.private")}>
+                    {t("session.private.yes")}
+                  </InfoRow>
+                ) : null}
               </dl>
 
               {session.notes ? (
@@ -365,7 +408,8 @@ export default async function SessionPage({
                   <p className="card text-center text-sm text-[var(--muted)]">
                     {t("session.finished")}
                   </p>
-                ) : (mlp || swiss) && allRounds.length>0 ? <p className="card hint">{t(mlp ? "mlp.locked" : "swiss.locked")}</p> : (
+                ) : (mlp || swiss) && allRounds.length>0 ? <p className="card hint">{t(mlp ? "mlp.locked" : "swiss.locked")}</p>
+                : groupPairs && inDraw && mine?.seatNo ? <p className="card hint">{t("pairs.mine")}</p> : (
                   <RsvpButtons
                     sessionId={id}
                     state={myState}
@@ -400,7 +444,26 @@ export default async function SessionPage({
               <ShareLink url={`${proto}://${host}/s/${id}`} title={session.title} />
             </div>
 
-            {versus && confirmed.length > 0 ? (
+            {versus && groupPairs && places ? (
+              <>
+                <PairLineup
+                  groupPairs={groupPairs}
+                  places={places}
+                  names={versus}
+                  meId={me?.id}
+                  backHere={backHere}
+                  locale={me?.locale}
+                />
+                {withoutPair(groupPairs, confirmed).length > 0 ? (
+                  <Roster
+                    title={t("pairs.none", { count: withoutPair(groupPairs, confirmed).length })}
+                    rows={withoutPair(groupPairs, confirmed)}
+                    empty=""
+                    backHere={backHere}
+                  />
+                ) : null}
+              </>
+            ) : versus && confirmed.length > 0 ? (
               ([1, 2, null] as const).map((side) => {
                 const team = confirmed.filter((r) => r.side === side);
                 return team.length > 0 ? (
@@ -493,6 +556,12 @@ export default async function SessionPage({
                     ) : null}
                   </>
                 )}
+                {/* Somewhere to try things out, so that nobody does it on the real one. */}
+                {session.status !== "closed" ? (
+                  <Link href={`/sessions/new?copy=${id}&players=1&from=${encodeURIComponent(backHere)}`} className="btn-ghost block text-center">
+                    {t("session.testCopy")}
+                  </Link>
+                ) : null}
               </div>
             ) : null}
 

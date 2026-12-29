@@ -12,7 +12,7 @@
  */
 import type { T } from "@/lib/i18n/translate";
 import { courtsTitle } from "./courts";
-import { teamNames, teamScore } from "./versus";
+import { isTeamEvent, teamNames, teamScore } from "./versus";
 
 export interface ShareableSession {
   title: string;
@@ -58,7 +58,7 @@ export function shareDescription(session: ShareableSession, t: T, locale: string
 
   if (session.status === "closed") {
     // For two teams the news is who won, not how many games it took.
-    return session.format === "versus" && session.results.length > 0
+    return isTeamEvent(session.format) && session.results.length > 0
       ? `${head} · ${t("card.finished")} · ${teamScore(t, teamNames(t, session.teamNames), session.results)}`
       : `${head} · ${t("share.finished", { count: session.results.length })}`;
   }

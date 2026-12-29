@@ -5,6 +5,7 @@ import type { FormState } from "@/lib/auth/types";
 import { updateSessionAction } from "@/lib/sessions/edit-actions";
 import DateTimeField from "@/components/DateTimeField";
 import CourtsField from "@/components/CourtsField";
+import GroupPairsField from "@/components/GroupPairsField";
 import LocationField, { noteForVenue } from "@/components/LocationField";
 import TeamNamesField from "@/components/TeamNamesField";
 import { useT } from "@/lib/i18n/client";
@@ -12,6 +13,7 @@ import MlpTeamCount from "@/components/mlp/MlpTeamCount";
 import { OFFERED_FORMATS } from "@/lib/sessions/copy";
 import { courtsForFormat } from "@/lib/sessions/courts";
 import { sendSessionForm } from "@/lib/sessions/send-form";
+import { isTeamEvent } from "@/lib/sessions/versus";
 
 import { maxCourtsFor, PLAYERS_PER_COURT } from "@/lib/sessions/limits";
 
@@ -24,7 +26,10 @@ export interface EditableSession {
   maxPlayers: number;
   format: string;
   teamNames: string[] | null;
+  groupPairs: number[] | null;
   rated: boolean;
+  /** Null when this organizer may not make a session private. */
+  isPrivate: boolean | null;
   notes: string | null;
   confirmed: number;
 }
@@ -35,6 +40,8 @@ export default function EditForm({ session }: { session: EditableSession }) {
   const [courts, setCourts] = useState(session.courtNames);
   const [format, setFormat] = useState(session.format);
   const [names, setNames] = useState(session.teamNames ?? []);
+  const [groupPairs, setGroupPairs] = useState(session.groupPairs ?? [4]);
+  const fixedPairs = format === "versus_pairs";
   const [maxPlayersText, setMaxPlayersText] = useState(String(session.maxPlayers));
   const [location, setLocation] = useState(session.location ?? "");
   const [notes, setNotes] = useState(session.notes ?? "");
@@ -92,7 +99,8 @@ export default function EditForm({ session }: { session: EditableSession }) {
 
       <CourtsField courts={courts} format={format} onChange={setCourts} />
 
-      <div>
+      {/* With fixed pairs on two teams, how many can play follows from the pairs. */}
+      {fixedPairs ? null : <div>
         {format === "mlp" ? <MlpTeamCount courts={courts} players={maxPlayersText} onChange={setMaxPlayersText} /> : null}
         {format === "swiss" ? <p className="hint mb-2">{t("swiss.formHint")}</p> : null}
         <label className="label" htmlFor="maxPlayers">
@@ -123,7 +131,7 @@ export default function EditForm({ session }: { session: EditableSession }) {
             })}
           </p>
         ) : null}
-      </div>
+      </div>}
 
       <div>
         <span className="label">{t("form.formatLabel")}</span>
@@ -165,7 +173,10 @@ export default function EditForm({ session }: { session: EditableSession }) {
         </div>
       </div>
 
-      {format === "versus" ? <TeamNamesField names={names} onChange={setNames} /> : null}
+      {isTeamEvent(format) ? <TeamNamesField names={names} onChange={setNames} /> : null}
+      {fixedPairs ? (
+        <GroupPairsField groupPairs={groupPairs} courts={courtCount} onChange={setGroupPairs} />
+      ) : null}
 
       <div>
         <label className="label" htmlFor="notes">
@@ -186,13 +197,30 @@ export default function EditForm({ session }: { session: EditableSession }) {
           type="checkbox"
           name="rated"
           defaultChecked={session.rated}
-          className="size-5 accent-[var(--accent)]"
+          className="size-5 shrink-0 accent-[var(--accent)]"
         />
         <span>
           <span className="font-medium">{t("form.rated")}</span>
           <span className="hint block">{t("form.ratedHint")}</span>
         </span>
       </label>
+
+      {session.isPrivate !== null ? (
+        <label className="flex items-center gap-3 rounded-xl border border-[var(--border)] p-4">
+          {/* Says that this form had the box, so that an empty one means "not private". */}
+          <input type="hidden" name="asksPrivate" value="true" />
+          <input
+            type="checkbox"
+            name="isPrivate"
+            defaultChecked={session.isPrivate}
+            className="size-5 shrink-0 accent-[var(--accent)]"
+          />
+          <span>
+            <span className="font-medium">{t("form.private")}</span>
+            <span className="hint block">{t("form.privateHint")}</span>
+          </span>
+        </label>
+      ) : null}
 
       {state.error ? (
         <p role="alert" className="text-sm font-medium text-[var(--danger)]">

@@ -6,6 +6,7 @@ import { useT } from "@/lib/i18n/client";
 import type { T } from "@/lib/i18n/translate";
 import type { CurrentRound, RoundPlayer } from "@/lib/sessions/queries";
 import MatchCard from "./MatchCard";
+import PairLabel from "./PairLabel";
 import { hideScoredEntry, isHideScored } from "@/lib/sessions/hide-scored";
 import { filterSchedule } from "@/lib/sessions/schedule-filter";
 
@@ -57,7 +58,11 @@ export default function Schedule({
   const [picked, setPicked] = useState<string[]>([]);
   const [hideScored, setHideScored] = useHideScored(hideCookie, hideSaved);
 
-  const everyone = useMemo(() => rosterOf(rounds), [rounds]);
+  // You come first: with forty players, your own face was far along the strip.
+  const everyone = useMemo(
+    () => rosterOf(rounds).sort((a, b) => Number(b.id === meId) - Number(a.id === meId)),
+    [rounds, meId],
+  );
 
   /*
    * Show the games that involve *all* the picked players.
@@ -202,9 +207,9 @@ export default function Schedule({
                   }`}
                 >
                   <div className="grid min-w-0 flex-1 grid-cols-[1fr_auto_1fr] items-center gap-2">
-                    <Team name={teamNames?.[0]} players={m.teamA} meId={meId} picked={picked} />
+                    <Team name={teamNames?.[0]} pair={m.pairs?.[0]} players={m.teamA} meId={meId} picked={picked} />
                     <span className="text-xs text-[var(--muted)]">{t("schedule.vs")}</span>
-                    <Team name={teamNames?.[1]} players={m.teamB} meId={meId} picked={picked} align="right" />
+                    <Team name={teamNames?.[1]} pair={m.pairs?.[1]} players={m.teamB} meId={meId} picked={picked} align="right" />
                   </div>
 
                   <div className="shrink-0 border-l border-[var(--border)] pl-3 text-right">
@@ -304,12 +309,14 @@ function summary(t: T, picked: string[], shown: CurrentRound[], total: number): 
  */
 function Team({
   name,
+  pair,
   players,
   meId,
   picked,
   align = "left",
 }: {
   name?: string;
+  pair?: string;
   players: RoundPlayer[];
   meId?: string;
   picked: string[];
@@ -319,9 +326,11 @@ function Team({
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {name ? (
-        <span className={`truncate text-xs text-[var(--muted)] ${mirrored ? "text-right" : ""}`}>
-          {name}
-        </span>
+        <PairLabel
+          team={name}
+          pair={pair}
+          className={`text-xs text-[var(--muted)] ${mirrored ? "justify-end" : ""}`}
+        />
       ) : null}
       {players.map((p) => (
         <div
