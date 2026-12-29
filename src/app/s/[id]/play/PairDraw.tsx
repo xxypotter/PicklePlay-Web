@@ -36,7 +36,7 @@ export default function PairDraw({
           ? t("play.building")
           : games === 0
             ? t("play.createAll")
-            : t(all ? "pairs.create" : "pairs.createWithout", { count: games })}
+            : t.plural(all ? "pairs.create" : "pairs.createWithout", games, { count: games })}
       </button>
       <ActionError error={error} />
       {games === 0 ? <p className="hint">{t("pairs.needBoth")}</p> : null}
